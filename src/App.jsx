@@ -399,8 +399,52 @@ export default function App() {
     eng.onWodClash = () => {
       audioEngine.playSfx('co2');
       audioEngine.playSfx('pit_roar');
-      showToast('💥 死墙 Wall of Death 暴烈中心对撞！！舞台 CO2 气柱喷射！！');
+      showToast('💥 死墙 ④：暴烈中心对撞大爆发！！舞台 CO2 气柱喷射！！');
       pushCrowdShout('ウォー・オブ・デス突撃ああああ！！💥💨');
+    };
+    eng.onWodPhase = (phase) => {
+      if (phase === 'parting') {
+        showToast('🧱 死墙 ①：人海从中央缓缓向左右分开清场！');
+        pushCrowdShout('左右に割れろ！！道開けろおおお！！🧱');
+      } else if (phase === 'taunt') {
+        audioEngine.playSfx('wod_horn');
+        showToast('🔥 死墙 ②：左右列阵极限对峙煽动！蓄势待发！');
+        pushCrowdShout('向かい合って煽れ！！行くぞおおお！！🔥');
+      } else if (phase === 'charge') {
+        audioEngine.playSfx('pit_roar');
+        showToast('⚡ 死墙 ③：冲锋号响！！两翼全员全速冲向中央！！');
+        pushCrowdShout('走れえええ！！全力突撃！！⚡');
+      }
+    };
+    eng.onCompressPhase = (phase) => {
+      if (phase === 'wave_back') {
+        showToast('💥 压缩 ①：后排人浪开始向前排涌动推进！');
+        pushCrowdShout('後ろから詰めるぞ！！前へ押せえええ！！🌊');
+      } else if (phase === 'squeezing') {
+        audioEngine.playSfx('shove');
+        showToast('🔥 压缩 ②：人浪波次持续向最前压紧升温！');
+        pushCrowdShout('ぎゅうぎゅうに詰まってきた！！もっと前へ！！🔥');
+      } else if (phase === 'front_impact') {
+        audioEngine.playSfx('floor_slam');
+        audioEngine.playSfx('pit_roar');
+        showToast('💥 压缩 ③：轰！！后排人浪狠狠冲击最前栏杆大爆发！！');
+        pushCrowdShout('最前まで押し込んだあああ！！爆発だあああ！！💥');
+      }
+    };
+    eng.onMassLiftPhase = (phase) => {
+      if (phase === 'gather') {
+        showToast('🙌 全体起飞 ①：10 组底座集结蹲身踩背蓄力！');
+        pushCrowdShout('足場組め！！せーので上げるぞ！！🙌');
+      } else if (phase === 'wave_launch') {
+        audioEngine.playSfx('jump');
+        showToast('🚀 全体起飞 ②：从后向前波浪式接连腾空起飞！！');
+        pushCrowdShout('後ろから次々飛んでるあああ！！🚀');
+      } else if (phase === 'climax') {
+        audioEngine.playSfx('pit_roar');
+        audioEngine.playSfx('uo');
+        showToast('🔥 全体起飞 ③：天际满员大爆发！！全场 42 根 UO 大闪齐亮！！');
+        pushCrowdShout('空が「宴 / 空」で埋まったあああ！！UO 爆閃！！🔥');
+      }
     };
     eng.onNagoyaPhase = (phase, round) => {
       if (phase === 'solo_aiai') {
@@ -690,6 +734,8 @@ export default function App() {
           airborneCount: cStats.airborneCount || 0,
           liftedCount: cStats.liftedCount || 0,
           wodPhase: cStats.wodPhase || null,
+          compressPhase: cStats.compressPhase || null,
+          massLiftPhase: cStats.massLiftPhase || null,
           nagoyaPhase: cStats.nagoyaPhase || null,
           secBusyCount: cStats.secBusyCount || 0,
           secTotalCount: cStats.secTotalCount || 0,
@@ -885,10 +931,8 @@ export default function App() {
         const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
         if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
         setActiveFloorEvent('wall_of_death');
-        showToast('🧱 开死墙 Wall of Death！全场左右分海列阵煽动 → 2.4 秒后暴烈中心对撞！！');
-        pushCrowdShout('左右に割れろ！！壁作れ！！ウォー・オブ・デス！！🧱');
         window.clearTimeout(window.__floorEvTimer);
-        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 11000);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 12600);
       } else if (item.id === 'center_aiaiai') {
         const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
         if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
@@ -908,10 +952,8 @@ export default function App() {
         const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
         if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
         setActiveFloorEvent('lift');
-        showToast('🙌 发动全体大起飞！10 名「宴 / 空」大字T 同时起飞，安保满场抓不完！！');
-        pushCrowdShout('全体リフト！！空が人で埋まったあああ！！🙌');
         window.clearTimeout(window.__floorEvTimer);
-        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 10000);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 12200);
       } else if (item.id === 'highfive') {
         showToast('✋ 与周围同担激情击掌！！全场氛围瞬间拉满！');
         pushCrowdShout('イェーイ！！ハイタッチ最高！！✋');
@@ -959,7 +1001,11 @@ export default function App() {
         window.clearTimeout(window.__floorEvTimer);
         window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 6500);
       } else if (item.id === 'compress') {
-        showToast('💥 人群前压压缩！后排观众正向舞台方向贴近！');
+        const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
+        if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
+        setActiveFloorEvent('compress');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 9200);
       } else if (item.id === 'dogeza_kecha') {
         showToast('🙇 土下座跪地祈祷！极低视角虔诚膜拜！');
       } else if (['thundersnake', 'rosario', 'amaterasu', 'muramasa', 'romance', 'oad'].includes(item.id)) {

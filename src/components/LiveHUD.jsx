@@ -1391,11 +1391,32 @@ export default function LiveHUD({
                 ) : activeFloorEvent === 'wall_of_death' ? (
                   <div className="context-combo-bar combo-chain-bar">
                     <span style={{ fontSize: 10, fontWeight: 900, color: '#fca5a5', whiteSpace: 'nowrap' }}>
-                      {hudState.wodPhase === 'split' ? '🧱 左右列阵中!' : hudState.wodPhase === 'clash' ? '💥 死墙对撞!!' : '⚡ 全员狂跳!'}
+                      {hudState.wodPhase === 'parting'
+                        ? '🧱 ① 左右缓缓分海...'
+                        : hudState.wodPhase === 'taunt'
+                        ? '🔥 ② 对峙煽动蓄力!'
+                        : hudState.wodPhase === 'charge'
+                        ? '⚡ ③ 全速冲锋!!'
+                        : hudState.wodPhase === 'clash'
+                        ? '💥 ④ 中心暴烈对撞!!'
+                        : '⚡ 余波狂跳!'}
                     </span>
                     <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 中心アイアイアイ', points: 300 })}>🫶 中心アイアイ</button>
                     <button className="masai-chip on" onClick={() => onCavalryRespond('ride')}>⚔ 騎馬に乗る</button>
                     <button className="masai-chip hold" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ ハーコー</button>
+                    <button className="masai-chip" onClick={onEndFloorEvent}>終了</button>
+                  </div>
+                ) : activeFloorEvent === 'compress' ? (
+                  <div className="context-combo-bar combo-chain-bar">
+                    <span style={{ fontSize: 10, fontWeight: 900, color: '#fdba74', whiteSpace: 'nowrap' }}>
+                      {hudState.compressPhase === 'wave_back'
+                        ? '🌊 ① 后排波浪前涌...'
+                        : hudState.compressPhase === 'squeezing'
+                        ? '🔥 ② 持续压紧升温!'
+                        : '💥 ③ 冲击最前大爆发!!'}
+                    </span>
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'mass_lift', label: '🙌 全体リフト', points: 360 })}>🙌 趁势全体起飞</button>
+                    <button className="masai-chip on" onClick={() => onAction({ id: 'mass_surf', label: '🌊 全体サーフ', points: 360 })}>🌊 全体冲浪</button>
                     <button className="masai-chip" onClick={onEndFloorEvent}>終了</button>
                   </div>
                 ) : activeFloorEvent === 'center_aiaiai' ? (
@@ -1421,6 +1442,17 @@ export default function LiveHUD({
                   </div>
                 ) : isLiftLocked ? (
                   <div className="context-combo-bar combo-chain-bar">
+                    {hudState.massLiftPhase && (
+                      <span style={{ fontSize: 10, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>
+                        {hudState.massLiftPhase === 'gather'
+                          ? '🙌 ① 底座蹲身蓄力...'
+                          : hudState.massLiftPhase === 'wave_launch'
+                          ? '🚀 ② 波浪陆续升空!'
+                          : hudState.massLiftPhase === 'climax'
+                          ? '🔥 ③ 天际满员大爆发!!'
+                          : '⬇ 平滑落地'}
+                      </span>
+                    )}
                     <button className="masai-chip tate-on" onClick={() => onAction({ id: 'dive', label: 'ダイブ / Dive', points: 350 })}>↗ そのままダイブ</button>
                     <button className="masai-chip hold" onClick={() => onAction({ id: 'surf', label: 'サーフ / Surf', points: 320 })}>≈ そのままサーフ</button>
                     <button className="masai-chip" onClick={onEndFloorEvent}>降りる</button>

@@ -338,11 +338,20 @@ export class CrowdSystem {
     this.onFrontBrawl = null; // ({ kind: 'manager_rail'|'kabeko_block'|'monkey_clash', pos, pushX, pushZ })
     this.onCrowdClashPos = null; // (pos, colorHex) 用于触发 3D 火花冲击波！
     this.onWodClash = null; // () 死墙左右分海完毕 -> 爆发对撞瞬间触发 CO2/震屏/冲击波！
+    this.onWodPhase = null; // (phase, pos) 死墙 4 阶段（parting -> taunt -> charge -> clash）
+    this.onCompressPhase = null; // (phase, pos) 压缩 3 阶段（wave_back -> squeezing -> front_impact）
+    this.onMassLiftPhase = null; // (phase, pos) 全体起飞 3 阶段（gather -> wave_launch -> climax）
     this.onNagoyaPhase = null; // (phase, round, pos) 名古屋式アイアイアイ 4 阶段切换回调！
     this.wodClashFired = false;
+    this.lastWodPhase = '';
+    this.lastCompressPhase = '';
+    this.lastMassLiftPhase = '';
     this.massSurfTimer = 0;
     this.massLiftTimer = 0;
+    this.massLiftElapsed = 0;
+    this.massLiftDuration = 12.0;
     this.massLiftSet = new Set();
+    this.massLiftRank = new Map();
     this.npcEjectedCount = 0;
     this.lastNagoyaKey = '';
   }
@@ -395,6 +404,7 @@ export class CrowdSystem {
       fan.baseZ = frontBarrierZ + 0.34;
       fan.curX = fan.baseX;
       fan.curZ = fan.baseZ;
+      fan.curLiftH = 0;
       fan.managerRank = isManager ? mgrOrder++ : -1;
       fan.root.position.set(fan.baseX, fan.baseY, fan.baseZ);
       this.root.add(fan.root);
@@ -477,6 +487,7 @@ export class CrowdSystem {
         : Math.max(zMin + 2.35, Math.min(zMax - 1.1, pitCenterZ + Math.sin(angle) * rad));
       fan.curX = fan.baseX;
       fan.curZ = fan.baseZ;
+      fan.curLiftH = 0;
       fan.root.position.set(fan.baseX, fan.baseY, fan.baseZ);
       this.root.add(fan.root);
       this.heroFans.push(fan);
@@ -762,17 +773,28 @@ export class CrowdSystem {
     this.onCrowdEventLabel?.('🌊 全场「宴 / 空」大字T 集体冲浪潮爆发！！安保彻底管不过来了！！');
   }
 
-  // 触发全体大起飞（10 名「宴 / 空」T 恤厄介同时踩背起飞，源源不断！）
-  triggerMassLift(duration = 10.5) {
-    this.massLiftTimer = Math.max(this.massLiftTimer, duration);
+  // 触发全体大起飞（分阶段：底座集结蹲身 → 波浪式错峰陆续升空 1→3→6→10人 → 天际满员大爆发 → 平滑下肩！）
+  triggerMassLift(duration = 12.0) {
+    this.massLiftDuration = duration;
+    this.massLiftTimer = duration;
+    this.massLiftElapsed = 0;
+    this.lastMassLiftPhase = '';
     this.massLiftSet = new Set();
+    this.massLiftRank = new Map();
+    // 挑选 10 名「宴/空」精模观众并按从后向前排序，形成震撼的波浪式接连升空！
+    const candidates = [];
     for (let i = 0; i < this.heroFans.length; i++) {
       const f = this.heroFans[i];
-      if ((f.role === 'monkey' || f.role === 'runner') && this.massLiftSet.size < 10) {
-        this.massLiftSet.add(i);
+      if (f.role === 'monkey' || f.role === 'runner') {
+        candidates.push({ idx: i, z: f.baseZ });
       }
     }
-    this.onCrowdEventLabel?.('🙌 全场「宴 / 空」大字T 集体大起飞！！天空全是人，安保忙疯了！！');
+    candidates.sort((a, b) => b.z - a.z);
+    candidates.slice(0, 10).forEach((c, rank) => {
+      this.massLiftSet.add(c.idx);
+      this.massLiftRank.set(c.idx, rank);
+    });
+    this.onCrowdEventLabel?.('🙌 全体大起飞蓄力：底座集结蹲身准备踩背升空！！');
   }
 
   // 触发黑衣制服安保规制抓捕玩家（仅抽调当前空闲安保！若全部安保都被违规冲浪/起飞 NPC 拖住，则管不过来让玩家趁乱逃脱！）
@@ -831,6 +853,8 @@ export class CrowdSystem {
     this.crowdModeTimer = duration;
     this.moshElapsed = 0;
     this.wodClashFired = false;
+    this.lastWodPhase = '';
+    this.lastCompressPhase = '';
     if (mode === 'hardcore_pit') {
       // 开启ハーコーピット瞬间先有 2 名狂热厄介直接冲进圈内开打，其余随时间与玩家出招陆续乱入！
       this.hardcoreJoinTimer = 1.6;
@@ -1041,7 +1065,13 @@ export class CrowdSystem {
     if (this.playerRailBrawlCooldown > 0) this.playerRailBrawlCooldown = Math.max(0, this.playerRailBrawlCooldown - dt);
     if (this.playerKabekoBlockCooldown > 0) this.playerKabekoBlockCooldown = Math.max(0, this.playerKabekoBlockCooldown - dt);
     if (this.massSurfTimer > 0) this.massSurfTimer = Math.max(0, this.massSurfTimer - dt);
-    if (this.massLiftTimer > 0) this.massLiftTimer = Math.max(0, this.massLiftTimer - dt);
+    if (this.massLiftTimer > 0) {
+      this.massLiftTimer = Math.max(0, this.massLiftTimer - dt);
+      this.massLiftElapsed += dt;
+    } else {
+      this.massLiftElapsed = 0;
+      this.lastMassLiftPhase = '';
+    }
 
     if (this.crowdModeTimer > 0) {
       this.crowdModeTimer -= dt;
@@ -1278,7 +1308,9 @@ export class CrowdSystem {
           }
           this.autoEvent = {
             ...pick,
-            timer: craziness >= 3 ? 6.8 : craziness >= 2 ? 5.8 : 4.6,
+            timer: craziness >= 3 ? 7.6 : craziness >= 2 ? 6.8 : 5.2,
+            total: craziness >= 3 ? 7.6 : craziness >= 2 ? 6.8 : 5.2,
+            elapsed: 0,
             liftSet,
           };
           // 猴子疯狂度越高，事件冷却越短（3级地狱厄介仅 1.6~3.0s 几乎不停歇！）
@@ -1297,21 +1329,74 @@ export class CrowdSystem {
       }
     }
 
+    if (this.autoEvent) {
+      this.autoEvent.elapsed = (this.autoEvent.elapsed || 0) + dt;
+    }
     const activeEventType = this.crowdMode !== 'normal' ? this.crowdMode : this.autoEvent?.type || 'normal';
 
-    // ==================== 1.5 地面战区脉冲光环 + 死墙对撞事件 + 名古屋式アイアイアイ 4 阶段循环！ ====================
+    // ==================== 1.5 分阶段渐进蓄力 → 激烈爆发状态机（死墙 / 压缩 / 全体起飞 / 名古屋式アイアイアイ） ====================
+    // A) 死墙 Wall of Death 4 阶段：
+    // ① parting (0~2.4s): 人海从中央缓缓向左右两侧散开清场（零瞬移！）
+    // ② taunt (2.4~4.5s): 左右列阵对峙煽动，跳跃张力不断拉满！
+    // ③ charge -> clash (4.5~8.2s): 4.5s 吹号全速冲锋 → 5.15s 中心暴烈对撞爆发（CO2+冲击波+震屏！）
+    // ④ aftermath (8.2~12.5s): 全场狂跳指差し余波并自然回流！
     let wodPhase = null;
     if (this.crowdMode === 'wall_of_death') {
-      if (this.moshElapsed < 2.4) {
-        wodPhase = 'split';
-      } else if (this.moshElapsed < 5.8) {
-        wodPhase = 'clash';
-        if (!this.wodClashFired) {
-          this.wodClashFired = true;
-          this.onWodClash?.({ x: 0, y: 0.12, z: pitCenterZ });
+      if (this.moshElapsed < 2.4) wodPhase = 'parting';
+      else if (this.moshElapsed < 4.5) wodPhase = 'taunt';
+      else if (this.moshElapsed < 5.15) wodPhase = 'charge';
+      else if (this.moshElapsed < 8.4) wodPhase = 'clash';
+      else wodPhase = 'jump';
+
+      if (wodPhase !== this.lastWodPhase) {
+        this.lastWodPhase = wodPhase;
+        this.onWodPhase?.(wodPhase, { x: 0, y: 0.14, z: pitCenterZ });
+      }
+      if (wodPhase === 'clash' && !this.wodClashFired) {
+        this.wodClashFired = true;
+        this.onWodClash?.({ x: 0, y: 0.14, z: pitCenterZ });
+      }
+    } else {
+      this.lastWodPhase = '';
+    }
+
+    // B) 压缩 Compress 3 阶段（从后排向前排波浪式滚动挤压 → 最后猛撞冲击最前大爆发！）：
+    let compressPhase = null;
+    let compressElapsed = 0;
+    const isCompressActive = activeEventType === 'compress';
+    if (isCompressActive) {
+      compressElapsed = this.crowdMode === 'compress' ? this.moshElapsed : (this.autoEvent?.elapsed || 0);
+      if (compressElapsed < 2.3) compressPhase = 'wave_back';
+      else if (compressElapsed < 4.1) compressPhase = 'squeezing';
+      else compressPhase = 'front_impact';
+
+      if (this.crowdMode === 'compress' && compressPhase !== this.lastCompressPhase) {
+        this.lastCompressPhase = compressPhase;
+        this.onCompressPhase?.(compressPhase, { x: 0, y: 0.25, z: barrierZ + 0.65 });
+      }
+    } else {
+      this.lastCompressPhase = '';
+    }
+
+    // C) 全体起飞 Mass Lift 3 阶段（底座集结蹲身 → 错峰波浪式接连升空 → 天际满员大爆发 → 平滑降落！）：
+    let massLiftPhase = null;
+    if (this.massLiftTimer > 0) {
+      const t = this.massLiftElapsed;
+      if (t < 1.35) massLiftPhase = 'gather';
+      else if (t < 4.2) massLiftPhase = 'wave_launch';
+      else if (t < this.massLiftDuration - 1.8) massLiftPhase = 'climax';
+      else massLiftPhase = 'descend';
+
+      if (massLiftPhase !== this.lastMassLiftPhase) {
+        this.lastMassLiftPhase = massLiftPhase;
+        this.onMassLiftPhase?.(massLiftPhase, { x: 0, y: 1.55, z: pitCenterZ });
+        if (massLiftPhase === 'climax') {
+          // 天际满员大爆发瞬间：引爆大片 UO 大闪橙光！
+          for (let k = 0; k < 42; k++) {
+            const rIdx = Math.floor(Math.random() * this.instMeta.length);
+            if (!this.instMeta[rIdx].onStand) this.instMeta[rIdx].uoTimer = 4.8 + Math.random() * 2.5;
+          }
         }
-      } else {
-        wodPhase = 'jump';
       }
     }
 
@@ -1965,39 +2050,72 @@ export class CrowdSystem {
           fan.leftArm.shoulder.rotation.set(2.45 + stride * 0.4, 0, -0.32);
           fan.rightArm.shoulder.rotation.set(2.45 - stride * 0.4, 0, 0.32);
         } else if (localEvent === 'wall_of_death') {
-          // 🧱 开死墙 (Wall of Death) 3 阶段完整编排：左右分海列阵煽动 -> 2.4s 暴烈全速中心对撞 -> 全员狂跳指差し！
+          // 🧱 开死墙 (Wall of Death) 4 阶段自然渐进：
+          // ① parting (0~2.4s): 人海从中央缓缓向左右两侧跑开清场（零瞬移！）
+          // ② taunt (2.4~4.5s): 左右列阵对峙煽动，跳跃张力不断升级！
+          // ③ charge -> clash (4.5~8.4s): 全速冲锋跨越空地 → 中心暴烈对撞肉搏大爆发！
+          // ④ jump (8.4~12.5s): 全场中心狂跳指差し沸腾并自然回流！
           const sideSign = fan.sideTeam || (fan.baseX >= 0 ? 1 : -1);
           const maxWallX = Math.min(this.venue.floorWidth * 0.44, 5.8);
-          if (wodPhase === 'split') {
-            // 阶段 1：清空中央大道，左右阵营紧贴两侧互相指着煽动挑衅！
-            x = sideSign * (3.65 + (idx % 3) * 0.62);
-            x = Math.max(-maxWallX, Math.min(maxWallX, x));
+          const wallTargetX = Math.max(-maxWallX, Math.min(maxWallX, sideSign * (3.75 + (idx % 3) * 0.58)));
+          if (wodPhase === 'parting') {
+            // 中央人群先开始跑向两侧，越往外的人随后跟上，自然如摩西分海！
+            const centerDelay = (Math.abs(fan.baseX) / Math.max(2, maxWallX)) * 0.55;
+            const partP = Math.max(0, Math.min(1, (this.moshElapsed - centerDelay) / 1.75));
+            const easeP = 1 - Math.pow(1 - partP, 2.2);
+            x = fan.baseX + (wallTargetX - fan.baseX) * easeP;
+            z = Math.max(zMin + 1.4, Math.min(zMax - 0.9, fan.baseZ));
+            rotY = partP < 0.85 ? (sideSign > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) : (sideSign < 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+            const runS = Math.sin(elapsed * 15 + fan.phase);
+            y += Math.abs(runS) * 0.18 * (partP > 0.02 ? 1 : 0);
+            torsoPitch = -0.22;
+            fan.leftLeg.hip.rotation.x = runS * 0.55 * (1 - partP * 0.6);
+            fan.rightLeg.hip.rotation.x = -runS * 0.55 * (1 - partP * 0.6);
+            fan.leftArm.shoulder.rotation.set(1.65 + runS * 0.4, 0, -0.45);
+            fan.rightArm.shoulder.rotation.set(1.65 - runS * 0.4, 0, 0.45);
+          } else if (wodPhase === 'taunt') {
+            // 两侧列阵极限对峙煽动蓄力（频率和高度随倒计时不断升高！）
+            const tension = Math.min(1, (this.moshElapsed - 2.4) / 2.1);
+            x = wallTargetX;
             z = Math.max(zMin + 1.4, Math.min(zMax - 0.9, fan.baseZ));
             rotY = sideSign < 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
-            y += Math.abs(Math.sin(elapsed * 10 + fan.phase)) * 0.22;
-            torsoPitch = -0.22;
-            const taunt = Math.sin(elapsed * 12 + fan.phase);
-            fan.leftArm.shoulder.rotation.set(2.1 + taunt * 0.45, 0, -0.3);
-            fan.rightArm.shoulder.rotation.set(2.1 - taunt * 0.45, 0, 0.3);
+            const freq = 9 + tension * 8;
+            y += Math.abs(Math.sin(elapsed * freq + fan.phase)) * (0.14 + tension * 0.24);
+            torsoPitch = -0.22 - tension * 0.14;
+            const taunt = Math.sin(elapsed * freq + fan.phase);
+            fan.leftArm.shoulder.rotation.set(2.05 + taunt * 0.52, 0, -0.28);
+            fan.rightArm.shoulder.rotation.set(2.05 - taunt * 0.52, 0, 0.28);
+          } else if (wodPhase === 'charge') {
+            // 阶段 3A：吹号后全速跨越中央空地猛冲！
+            const chP = Math.min(1, (this.moshElapsed - 4.5) / 0.65);
+            const easeCh = chP * chP; // 加速冲刺感！
+            x = wallTargetX * (1 - easeCh) + sideSign * 0.32 * easeCh;
+            z = Math.max(zMin + 1.3, Math.min(zMax - 0.9, fan.baseZ));
+            rotY = sideSign < 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+            const sprint = Math.sin(elapsed * 22 + fan.phase);
+            y += Math.abs(sprint) * 0.34;
+            torsoPitch = -0.48;
+            fan.leftLeg.hip.rotation.x = sprint * 0.85;
+            fan.rightLeg.hip.rotation.x = -sprint * 0.85;
+            fan.leftArm.shoulder.rotation.set(2.15 + sprint * 0.65, 0, -0.5);
+            fan.rightArm.shoulder.rotation.set(2.15 - sprint * 0.65, 0, 0.5);
           } else if (wodPhase === 'clash') {
-            // 阶段 2：全速冲锋向中心 x=0 暴烈对撞肉搏！
-            const cProg = Math.min(1, (this.moshElapsed - 2.4) / 0.65);
-            const bounce = Math.abs(Math.sin(elapsed * 4.8 + fan.phase)) * 1.45;
-            const curXAbs = (1 - cProg) * 3.8 + cProg * (0.28 + bounce);
-            x = sideSign * curXAbs;
-            z = Math.max(zMin + 1.3, Math.min(zMax - 0.9, fan.baseZ + Math.sin(elapsed * 15 + fan.phase) * 0.7));
+            // 阶段 3B：中心暴烈对撞肉搏大爆发！
+            const bounce = Math.abs(Math.sin(elapsed * 5.2 + fan.phase)) * 1.55;
+            x = sideSign * (0.26 + bounce);
+            z = Math.max(zMin + 1.3, Math.min(zMax - 0.9, fan.baseZ + Math.sin(elapsed * 16 + fan.phase) * 0.72));
             rotY = sideSign < 0 ? -Math.PI * 0.48 : Math.PI * 0.48;
-            y += Math.abs(Math.sin(elapsed * 18 + fan.phase)) * 0.52;
+            y += Math.abs(Math.sin(elapsed * 19 + fan.phase)) * 0.56;
             torsoPitch = -0.44;
-            const ram = Math.sin(elapsed * 18 + fan.phase);
-            fan.leftLeg.hip.rotation.x = ram * 0.72;
-            fan.rightLeg.hip.rotation.x = -ram * 0.72;
-            fan.leftArm.shoulder.rotation.set(2.55 + ram * 0.55, 0, -0.58);
-            fan.rightArm.shoulder.rotation.set(2.55 - ram * 0.55, 0, 0.58);
+            const ram = Math.sin(elapsed * 19 + fan.phase);
+            fan.leftLeg.hip.rotation.x = ram * 0.74;
+            fan.rightLeg.hip.rotation.x = -ram * 0.74;
+            fan.leftArm.shoulder.rotation.set(2.6 + ram * 0.58, 0, -0.62);
+            fan.rightArm.shoulder.rotation.set(2.6 - ram * 0.58, 0, 0.62);
           } else {
-            // 阶段 3：全场中心狂跳指差し沸腾！
-            x = Math.max(-maxWallX, Math.min(maxWallX, fan.baseX * 0.68));
-            z = Math.max(zMin + 1.3, Math.min(zMax - 0.9, pitCenterZ + Math.sin(fan.angle) * 2.4));
+            // 阶段 4：全场中心狂跳指差し余波！
+            x = Math.max(-maxWallX, Math.min(maxWallX, fan.baseX * 0.72));
+            z = Math.max(zMin + 1.3, Math.min(zMax - 0.9, pitCenterZ + Math.sin(fan.angle) * 2.5));
             rotY = 0;
             y += Math.pow(Math.max(0, Math.sin(elapsed * 7.2 + fan.phase)), 1.3) * 0.85;
             fan.leftArm.shoulder.rotation.set(2.65, 0, -0.3);
@@ -2101,11 +2219,29 @@ export class CrowdSystem {
           fan.leftArm.shoulder.rotation.set(2.6 + ram * 0.5, 0, -0.42);
           fan.rightArm.shoulder.rotation.set(2.6 - ram * 0.5, 0, 0.42);
         } else if (localEvent === 'compress') {
-          x += (playerPos.x - x) * 0.32;
-          z = Math.max(zMin + 0.9, z - 1.9);
-          y += jumpBase * 1.6;
-          fan.leftArm.shoulder.rotation.set(2.4 + wave * 0.5, 0, -0.15);
-          fan.rightArm.shoulder.rotation.set(2.4 - wave * 0.5, 0, 0.15);
+          // 💥 压缩（从后向前波浪式推进 → 持续挤压升温 → 最后猛撞冲击最前大爆发！）
+          const spanZ = Math.max(2.0, zMax - zMin);
+          // 越靠后排的人 backFrac 越小（0 = 最后排最先开始往前顶，1 = 前排最后被波及挤爆！）
+          const backFrac = Math.max(0, Math.min(1, (zMax - fan.baseZ) / spanZ));
+          const myWave = Math.max(0, Math.min(1, (compressElapsed - backFrac * 2.15) / 2.05));
+          const easeWave = 1 - Math.pow(1 - myWave, 1.8);
+          const surgePush = easeWave * (compressPhase === 'front_impact' ? 4.3 : 3.4);
+          x = fan.baseX + (playerPos.x * 0.45 - fan.baseX) * (easeWave * 0.34);
+          z = Math.max(zMin + 0.88 + (idx % 4) * 0.22, fan.baseZ - surgePush);
+          const isImpact = compressPhase === 'front_impact';
+          const stride = Math.sin(elapsed * (isImpact ? 16 : 12) + fan.phase);
+          y += isImpact
+            ? Math.pow(Math.max(0, Math.sin(elapsed * 9.5 + fan.phase)), 1.3) * 0.56
+            : myWave > 0.05
+            ? Math.abs(stride) * 0.22 * myWave
+            : jumpBase * 0.8;
+          torsoPitch = -0.14 - easeWave * (isImpact ? 0.34 : 0.24);
+          if (myWave > 0.05 && !isImpact) {
+            fan.leftLeg.hip.rotation.x = stride * 0.55;
+            fan.rightLeg.hip.rotation.x = -stride * 0.55;
+          }
+          fan.leftArm.shoulder.rotation.set(1.65 + easeWave * 0.95 + wave * 0.4, 0, -0.22);
+          fan.rightArm.shoulder.rotation.set(1.65 + easeWave * 0.95 - wave * 0.4, 0, 0.22);
         } else if (localEvent === 'twostep') {
           x += Math.sin(beatPhase * Math.PI * 2) * 0.56;
           y += Math.abs(Math.cos(beatPhase * Math.PI * 2)) * 0.22;
@@ -2116,9 +2252,45 @@ export class CrowdSystem {
           (localEvent === 'multi_lift' && this.autoEvent?.liftSet?.has(idx)) ||
           (isWildFloor && isOchisabi && this.autoLiftEnabled && (idx === 14 || idx === 20))
         ) {
-          y += 1.52 + Math.sin(elapsed * 6.5 + fan.phase) * 0.08;
-          fan.leftArm.shoulder.rotation.set(2.55 + Math.sin(elapsed * 12) * 0.25, 0, -0.35);
-          fan.rightArm.shoulder.rotation.set(2.55 - Math.sin(elapsed * 12) * 0.25, 0, 0.35);
+          // 🙌 全体起飞 / 多点起飞：底座蹲身蓄力 → 错峰波浪式接连升空 → 天际满员大爆发 → 平滑下肩落地！
+          let targetLift = 1.54;
+          let isGathering = false;
+          if (this.massLiftTimer > 0 && this.massLiftSet.has(idx)) {
+            const rank = this.massLiftRank.get(idx) ?? 0;
+            const launchStart = 1.05 + rank * 0.30; // 错峰从后向前依次起飞！
+            const launchEnd = this.massLiftDuration - 1.7 + (rank % 3) * 0.22;
+            const t = this.massLiftElapsed;
+            if (t < launchStart) {
+              isGathering = true;
+              targetLift = 0;
+              y -= Math.sin(Math.min(1, t / Math.max(0.3, launchStart)) * Math.PI) * 0.24; // 深蹲踩背蓄力！
+            } else if (t < launchStart + 0.58) {
+              const up = (t - launchStart) / 0.58;
+              targetLift = 1.62 * (1 - Math.pow(1 - up, 3)); // 丝滑弹射升空！
+            } else if (t < launchEnd) {
+              targetLift = 1.56 + Math.sin(elapsed * 7.2 + fan.phase) * 0.10; // 天际狂挥大爆发！
+            } else {
+              const dn = Math.min(1, (t - launchEnd) / 0.72);
+              targetLift = 1.56 * (1 - dn * dn); // 平滑下肩落地！
+            }
+          }
+          fan.curLiftH = (fan.curLiftH || 0) + (targetLift - (fan.curLiftH || 0)) * (1 - Math.exp(-8.5 * dt));
+          y += fan.curLiftH;
+          if (isGathering) {
+            torsoPitch = -0.32;
+            fan.leftLeg.hip.rotation.x = 0.65;
+            fan.leftLeg.knee.rotation.x = -1.1;
+            fan.rightLeg.hip.rotation.x = 0.65;
+            fan.rightLeg.knee.rotation.x = -1.1;
+            fan.leftArm.shoulder.rotation.set(1.35, 0, -0.45);
+            fan.rightArm.shoulder.rotation.set(1.35, 0, 0.45);
+          } else {
+            const kick = Math.sin(elapsed * 10 + fan.phase) * 0.18;
+            fan.leftLeg.hip.rotation.x = 0.25 + kick;
+            fan.rightLeg.hip.rotation.x = 0.25 - kick;
+            fan.leftArm.shoulder.rotation.set(2.6 + Math.sin(elapsed * 12 + fan.phase) * 0.28, 0, -0.42);
+            fan.rightArm.shoulder.rotation.set(2.6 - Math.sin(elapsed * 12 + fan.phase) * 0.28, 0, 0.42);
+          }
         } else if (isOchisabi || localEvent === 'kecha_wave') {
           torsoPitch = -0.24;
           const k = Math.sin(elapsed * 13 + fan.phase) * 0.45;
@@ -2158,10 +2330,32 @@ export class CrowdSystem {
 
       const halfFloorW = this.venue.floorWidth * 0.46;
       const minFanZ = fan.role === 'frontRail' || fan.role === 'manager' ? (this.frontBarrierZ ?? (zMin - 0.42)) + 0.30 : zMin - 0.05;
-      x = Math.max(-halfFloorW, Math.min(halfFloorW, x + fan.pushX));
-      z = Math.max(minFanZ, Math.min(zMax - 0.4, z + (fan.role === 'frontRail' || fan.role === 'manager' ? Math.max(0, fan.pushZ * 0.35) : fan.pushZ)));
-      fan.curX = x;
-      fan.curZ = z;
+      const targetX = Math.max(-halfFloorW, Math.min(halfFloorW, x + fan.pushX));
+      const targetZ = Math.max(minFanZ, Math.min(zMax - 0.4, z + (fan.role === 'frontRail' || fan.role === 'manager' ? Math.max(0, fan.pushZ * 0.35) : fan.pushZ)));
+
+      // 全局防瞬移平滑插值：让所有人海走位、分海、压缩、开圈、回位都自然跑动过渡，绝不突兀瞬移！
+      const isFrontAnchor = fan.role === 'frontRail' || fan.role === 'manager';
+      if (isFrontAnchor) {
+        fan.curX = targetX;
+        fan.curZ = targetZ;
+      } else {
+        const followRate =
+          wodPhase === 'charge' || wodPhase === 'clash'
+            ? 8.5
+            : wodPhase === 'parting' || isCompressActive
+            ? 3.6
+            : 5.4;
+        const alpha = 1 - Math.exp(-followRate * dt);
+        fan.curX += (targetX - fan.curX) * alpha;
+        fan.curZ += (targetZ - fan.curZ) * alpha;
+      }
+      // 未处于起飞态的观众平滑回落高度（杜绝起飞结束瞬间瞬移落地！）
+      if (fan.curLiftH > 0.005 && !(this.massLiftTimer > 0 && this.massLiftSet.has(idx)) && !(activeEventType === 'multi_lift' && this.autoEvent?.liftSet?.has(idx))) {
+        fan.curLiftH *= Math.exp(-7.0 * dt);
+        y += fan.curLiftH;
+      }
+      x = fan.curX;
+      z = fan.curZ;
 
       // 被开肘推开时产生明显踉跄后仰与张臂受击反馈！
       let stumbleRoll = 0;
@@ -2246,20 +2440,37 @@ export class CrowdSystem {
           y += Math.abs(Math.sin(elapsed * 15 + m.phase)) * 0.30;
           armPitch = -0.35 - Math.abs(wave) * 0.65;
         } else if (activeEventType === 'wall_of_death') {
-          // 200+ 内场海同步执行 3 阶段死墙分海 → 暴烈中心对撞 → 全场狂跳！
+          // 200+ 内场海同步执行 4 阶段自然渐进死墙：缓慢分海 → 对峙煽动 → 全速冲锋 → 中心暴烈对撞！
           const sideSign = m.baseX >= 0 ? 1 : -1;
-          if (wodPhase === 'split') {
-            x = sideSign * Math.max(3.85, Math.abs(m.baseX) * 1.05);
+          const maxInstX = this.venue.floorWidth * 0.45;
+          const wallTargetX = sideSign * Math.max(3.85, Math.min(maxInstX, Math.abs(m.baseX) * 1.15 + 1.4));
+          if (wodPhase === 'parting') {
+            const centerDelay = (Math.abs(m.baseX) / Math.max(2, maxInstX)) * 0.55;
+            const partP = Math.max(0, Math.min(1, (this.moshElapsed - centerDelay) / 1.75));
+            const easeP = 1 - Math.pow(1 - partP, 2.2);
+            x = m.baseX + (wallTargetX - m.baseX) * easeP;
             yaw = sideSign < 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
-            y += Math.abs(Math.sin(elapsed * 9 + m.phase)) * 0.2;
-            armPitch = -0.35 - Math.abs(wave) * 0.6;
+            y += Math.abs(Math.sin(elapsed * 12 + m.phase)) * 0.16 * partP;
+            armPitch = -0.35 - Math.abs(wave) * 0.55;
+          } else if (wodPhase === 'taunt') {
+            const tension = Math.min(1, (this.moshElapsed - 2.4) / 2.1);
+            x = wallTargetX;
+            yaw = sideSign < 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+            y += Math.abs(Math.sin(elapsed * (9 + tension * 8) + m.phase)) * (0.14 + tension * 0.24);
+            armPitch = -0.25 - Math.abs(wave) * (0.55 + tension * 0.3);
+          } else if (wodPhase === 'charge') {
+            const chP = Math.min(1, (this.moshElapsed - 4.5) / 0.65);
+            const easeCh = chP * chP;
+            x = wallTargetX * (1 - easeCh) + sideSign * 0.35 * easeCh;
+            yaw = sideSign < 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+            y += Math.abs(Math.sin(elapsed * 20 + m.phase)) * 0.34;
+            armPitch = -0.18 - Math.abs(wave) * 0.9;
           } else if (wodPhase === 'clash') {
-            const cProg = Math.min(1, (this.moshElapsed - 2.4) / 0.65);
-            const laneX = (1 - cProg) * Math.max(3.8, Math.abs(m.baseX)) + cProg * (0.3 + Math.abs(Math.sin(elapsed * 4.5 + m.phase)) * 1.8);
+            const laneX = 0.28 + Math.abs(Math.sin(elapsed * 4.8 + m.phase)) * 1.85;
             x = sideSign * laneX;
             yaw = sideSign < 0 ? -Math.PI * 0.48 : Math.PI * 0.48;
-            y += Math.abs(Math.sin(elapsed * 18 + m.phase)) * 0.48;
-            armPitch = -0.18 - Math.abs(wave) * 0.9;
+            y += Math.abs(Math.sin(elapsed * 19 + m.phase)) * 0.52;
+            armPitch = -0.15 - Math.abs(wave) * 0.92;
           } else {
             y += Math.pow(Math.max(0, Math.sin(elapsed * 7 + m.phase)), 1.3) * 0.72;
             armPitch = -0.15 - Math.abs(wave) * 0.85;
@@ -2300,9 +2511,18 @@ export class CrowdSystem {
           y += Math.abs(Math.sin(elapsed * 16 + m.phase)) * 0.42;
           armPitch = -0.25 - Math.abs(wave) * 0.85;
         } else if (activeEventType === 'compress' || localContagion === 'compress') {
-          x += (playerPos.x - x) * 0.25;
-          z = Math.max(zMin + 1.0, z - 1.75);
-          y += jumpBase * 1.5;
+          // 200+ 内场海同步执行从后向前波浪前压 → 持续压紧 → 猛冲最前大爆发！
+          const spanZ = Math.max(2.0, zMax - zMin);
+          const backFrac = Math.max(0, Math.min(1, (zMax - m.baseZ) / spanZ));
+          const myWave = Math.max(0, Math.min(1, (compressElapsed - backFrac * 2.15) / 2.05));
+          const easeWave = 1 - Math.pow(1 - myWave, 1.8);
+          const surgePush = easeWave * (compressPhase === 'front_impact' ? 4.4 : 3.5);
+          x = m.baseX + (playerPos.x * 0.45 - m.baseX) * (easeWave * 0.30);
+          z = Math.max(zMin + 0.95 + (i % 5) * 0.22, m.baseZ - surgePush);
+          y += compressPhase === 'front_impact'
+            ? Math.pow(Math.max(0, Math.sin(elapsed * 9.5 + m.phase)), 1.3) * 0.54
+            : jumpBase * (0.8 + easeWave * 1.2);
+          armPitch = -0.25 - easeWave * 0.65;
         } else if (activeEventType === 'twostep' || localContagion === 'twostep') {
           x += Math.sin(beatPhase * Math.PI * 2) * 0.48;
           y += Math.abs(Math.cos(beatPhase * Math.PI * 2)) * 0.18;
@@ -2341,10 +2561,20 @@ export class CrowdSystem {
         m.pushZ = Math.max(-2.8, Math.min(2.8, m.pushZ));
 
         const halfWInst = this.venue.floorWidth * 0.46;
-        x = Math.max(-halfWInst, Math.min(halfWInst, x + m.pushX));
-        z = Math.max(zMin + 0.65, Math.min(zMax - 0.5, z + m.pushZ));
-        m.curX = x;
-        m.curZ = z;
+        const targetInstX = Math.max(-halfWInst, Math.min(halfWInst, x + m.pushX));
+        const targetInstZ = Math.max(zMin + 0.65, Math.min(zMax - 0.5, z + m.pushZ));
+        // 200+ 内场海同样启用平滑位移跟随，彻底消除切动作瞬间的人群闪现/瞬移！
+        const instRate =
+          wodPhase === 'charge' || wodPhase === 'clash'
+            ? 8.5
+            : wodPhase === 'parting' || isCompressActive
+            ? 3.6
+            : 5.2;
+        const instAlpha = 1 - Math.exp(-instRate * dt);
+        m.curX += (targetInstX - m.curX) * instAlpha;
+        m.curZ += (targetInstZ - m.curZ) * instAlpha;
+        x = m.curX;
+        z = m.curZ;
       }
 
       if (!m.onStand && y > 0.34) airborneCount++;
@@ -2389,6 +2619,8 @@ export class CrowdSystem {
       airborneCount,
       liftedCount,
       wodPhase,
+      compressPhase,
+      massLiftPhase,
       nagoyaPhase,
       secBusyCount,
       secTotalCount: activeSecCount,

@@ -187,6 +187,8 @@ export class LiveStageEngine {
       airborneCount: 0,
       liftedCount: 0,
       wodPhase: null,
+      compressPhase: null,
+      massLiftPhase: null,
       nagoyaPhase: null,
       secBusyCount: 0,
       secTotalCount: 0,
@@ -201,6 +203,9 @@ export class LiveStageEngine {
     this.onSecurityNpcEject = null;
     this.onFrontBrawl = null;
     this.onWodClash = null;
+    this.onWodPhase = null;
+    this.onCompressPhase = null;
+    this.onMassLiftPhase = null;
     this.onNagoyaPhase = null;
     this.heartTex = createHeartSpriteTexture();
     this.stageScreen = createStageScreenCanvas();
@@ -218,6 +223,30 @@ export class LiveStageEngine {
       this.triggerImpactShake(0.24, 0.45);
       this.triggerCo2Jets();
       this.onWodClash?.();
+    };
+    this.crowdSystem.onWodPhase = (phase, pos) => {
+      if (phase === 'charge') {
+        this.triggerImpactShake(0.10, 0.26);
+        if (pos) this.spawnShockwave(pos, '#f97316', 2.8);
+      }
+      this.onWodPhase?.(phase);
+    };
+    this.crowdSystem.onCompressPhase = (phase, pos) => {
+      if (phase === 'front_impact') {
+        this.kobushiRailJolt = 0.24;
+        if (pos) this.spawnShockwave(pos, '#f97316', 3.6);
+        this.triggerImpactShake(0.18, 0.34);
+      } else if (phase === 'squeezing') {
+        this.triggerImpactShake(0.06, 0.16);
+      }
+      this.onCompressPhase?.(phase);
+    };
+    this.crowdSystem.onMassLiftPhase = (phase, pos) => {
+      if (phase === 'climax') {
+        if (pos) this.spawnShockwave(pos, '#facc15', 3.8);
+        this.triggerImpactShake(0.13, 0.24);
+      }
+      this.onMassLiftPhase?.(phase);
     };
     this.crowdSystem.onNagoyaPhase = (phase, round, pos) => {
       if (phase === 'push_open' && pos) {
@@ -803,7 +832,7 @@ export class LiveStageEngine {
       this.crowdSystem.setMode('mosh', 12.0);
     } else if (actionId === 'wall_of_death') {
       this.specialPose = { type: null, timer: 0 };
-      this.crowdSystem.setMode('wall_of_death', 11.0);
+      this.crowdSystem.setMode('wall_of_death', 12.5);
     } else if (actionId === 'center_aiaiai') {
       this.specialPose = { type: null, timer: 0 };
       this.crowdSystem.setMode('center_aiaiai', 19.6);
@@ -817,8 +846,8 @@ export class LiveStageEngine {
       this.crowdSystem.triggerMassSurf(12.5);
       startSeamlessPose('surf', 7.0);
     } else if (actionId === 'mass_lift') {
-      this.crowdSystem.triggerMassLift(11.0);
-      startSeamlessPose('lift', 8.0);
+      this.crowdSystem.triggerMassLift(12.0);
+      startSeamlessPose('lift', 10.5);
     } else if (actionId === 'highfive') {
       this.spawnShockwave({ x: this.playerPos.x, y: (this.area?.elevation || 0) + 1.35, z: this.playerPos.z - 0.35 }, '#facc15', 1.35);
     } else if (actionId === 'hardcore_pit') {
@@ -839,7 +868,7 @@ export class LiveStageEngine {
       }
       this.crowdSystem.inviteHardcoreNpcJoiner(actionId);
     } else if (actionId === 'compress') {
-      this.crowdSystem.setMode('compress', 6.5);
+      this.crowdSystem.setMode('compress', 9.0);
     } else if (actionId === 'lift') {
       startSeamlessPose('lift', 8.0);
     } else if (actionId === 'cavalry_ride') {
@@ -2071,6 +2100,8 @@ export class LiveStageEngine {
       this.crowdStats.airborneCount = res.airborneCount || 0;
       this.crowdStats.liftedCount = res.liftedCount || 0;
       this.crowdStats.wodPhase = res.wodPhase || null;
+      this.crowdStats.compressPhase = res.compressPhase || null;
+      this.crowdStats.massLiftPhase = res.massLiftPhase || null;
       this.crowdStats.nagoyaPhase = res.nagoyaPhase || null;
       this.crowdStats.secBusyCount = res.secBusyCount || 0;
       this.crowdStats.secTotalCount = res.secTotalCount || 0;
