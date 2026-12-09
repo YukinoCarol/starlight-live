@@ -548,6 +548,17 @@ export class AudioSynthEngine {
         this._beep(now + off, midiToFreq(idx % 2 === 0 ? 69 : 74), midiToFreq(idx % 2 === 0 ? 74 : 76), 0.14, 'triangle', 0.15, bus);
       });
       this.playCrowdCheer(now, 2.2, 0.30, bus);
+    } else if (type === 'encore_chant') {
+      // 名古屋式アイアイアイ第③段：全员围拢齐喊「アンコール！アンコール！」重拍欢呼！
+      [0, 0.34, 0.68, 1.02].forEach((off) => {
+        this.triggerKick(now + off, 0.52, bus);
+        this.triggerClap(now + off, 0.36, bus);
+        this._beep(now + off, 392, 523, 0.14, 'triangle', 0.14, bus);
+      });
+      this.playCrowdCheer(now, 2.5, 0.34, bus);
+    } else if (type === 'whistle_soft') {
+      // 黑衣安保抓捕违规 NPC 时的清脆短哨！
+      this._beep(now, 2650, 2780, 0.12, 'sine', 0.13, bus);
     } else if (type === 'highfive') {
       // 清脆击掌双拍！
       this.triggerClap(now, 0.42, bus);

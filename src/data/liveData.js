@@ -671,11 +671,13 @@ export const MOTION_CATEGORIES = [
   },
   {
     id: 'floor_wild',
-    title: '03｜フロア突围・开圈高潮整活 (9)',
+    title: '03｜フロア突围・开圈高潮整活 (11)',
     items: [
-      { id: 'circle_cw', label: '🌀 サークル开圈 ↻', sub: '全内场开圈（可接死墙/中心アイアイ/骑马）', requiresFloor: true, requiresUnrestricted: true, points: 280 },
+      { id: 'circle_cw', label: '🌀 サークル开圈 ↻', sub: '全内场开圈（可接死墙/名古屋アイアイ/骑马）', requiresFloor: true, requiresUnrestricted: true, points: 280 },
       { id: 'wall_of_death', label: '🧱 开死墙 / WOD', sub: '左右列阵分海 → 全场爆裂对撞！', requiresFloor: true, requiresUnrestricted: true, points: 340 },
-      { id: 'center_aiaiai', label: '🫶 中心アイアイアイ', sub: '围圈向心涌入齐喊 あーいあい！', requiresFloor: true, requiresUnrestricted: true, points: 300 },
+      { id: 'center_aiaiai', label: '🫶 名古屋式アイアイ', sub: '中心ソロ → 全员跟挥 → 围喊アンコール → 推开循环', requiresFloor: true, requiresUnrestricted: true, points: 320 },
+      { id: 'mass_lift', label: '🙌 全体リフト / 大起飞', sub: '全场 10 人同时起飞 · 让有限安保管不过来！', requiresFloor: true, requiresUnrestricted: true, points: 350 },
+      { id: 'mass_surf', label: '🌊 全体サーフ / 冲浪潮', sub: '6 名宴/空大字T 连续滚海 · 安保忙不过来！', requiresFloor: true, requiresUnrestricted: true, points: 350 },
       { id: 'lift', label: '🙌 リフト / Lift', sub: '踩背托举起飞（可接ダイブ/サーフ）', requiresFloor: true, requiresUnrestricted: true, points: 300 },
       { id: 'elbow_push', label: '💪 开肘推开 / 肘押し', sub: '双肘横推冲开挡路观众 (B)', requiresFloor: true, requiresUnrestricted: false, points: 160 },
       { id: 'highfive', label: '✋ ハイタッチ / 击掌', sub: '与周围同担激情击掌沸腾', requiresFloor: true, requiresUnrestricted: false, points: 160 },

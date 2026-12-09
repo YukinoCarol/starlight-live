@@ -903,18 +903,20 @@ export class MotionChoreographer {
       dampSpeed = 28;
       avDampSpeed = 26;
     } else if (act === 'center_aiaiai') {
-      // ==================== 【🫶 中心アイアイアイ（向心齐跳高举大喊 あーい！）】 ====================
+      // ==================== 【🫶 名古屋式アイアイアイ（中心挥臂大弧横挥 + 齐跳！）】 ====================
       useOpenPalm = true;
-      const pulse = Math.max(0, Math.sin(elapsed * 5.6));
-      extraJumpY = Math.pow(pulse, 1.3) * 0.48;
-      Object.assign(tl, { x: -0.22, y: 0.12 + pulse * 0.16, z: -0.44, rx: 0.92 + pulse * 0.35, ry: 0.12, rz: 0.22, wrx: 0, wrz: 0 });
-      Object.assign(tr, { x: 0.22, y: 0.12 + pulse * 0.16, z: -0.44, rx: 0.92 + pulse * 0.35, ry: -0.12, rz: -0.22, wrx: 0, wrz: 0 });
+      const aiaiWave = Math.sin(elapsed * 7.5);
+      const pulse = Math.max(0, Math.sin(elapsed * 6.8));
+      extraJumpY = Math.pow(pulse, 1.3) * 0.44;
+      Object.assign(tl, { x: -0.22 + aiaiWave * 0.14, y: 0.14 + pulse * 0.12, z: -0.44, rx: 0.95, ry: 0.1, rz: 0.28 + aiaiWave * 0.45, wrx: 0, wrz: aiaiWave * 0.3 });
+      Object.assign(tr, { x: 0.22 + aiaiWave * 0.14, y: 0.14 + pulse * 0.12, z: -0.44, rx: 0.95, ry: -0.1, rz: -0.28 + aiaiWave * 0.45, wrx: 0, wrz: aiaiWave * 0.3 });
       tcam.y = pulse * 0.08;
-      tcam.pitch = 0.08 * pulse;
+      tcam.roll = -aiaiWave * 0.09;
       Object.assign(tav, {
-        torsoX: -0.12 + pulse * 0.14,
-        lShX: 2.35 + pulse * 0.65, lShZ: -0.35, lElX: 0.18,
-        rShX: 2.35 + pulse * 0.65, rShZ: 0.35, rElX: 0.18,
+        torsoX: -0.08 + pulse * 0.1,
+        torsoZ: -aiaiWave * 0.14,
+        lShX: 2.65, lShZ: -0.35 + aiaiWave * 0.56, lElX: 0.16,
+        rShX: 2.65, rShZ: 0.35 + aiaiWave * 0.56, rElX: 0.16,
       });
       dampSpeed = 24;
       avDampSpeed = 24;

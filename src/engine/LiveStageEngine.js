@@ -183,15 +183,25 @@ export class LiveStageEngine {
     this.heartParticles = [];
     this.shockwaves = [];
     this.co2Plumes = [];
-    this.crowdStats = { airborneCount: 0, liftedCount: 0, wodPhase: null };
+    this.crowdStats = {
+      airborneCount: 0,
+      liftedCount: 0,
+      wodPhase: null,
+      nagoyaPhase: null,
+      secBusyCount: 0,
+      secTotalCount: 0,
+      npcEjectedCount: 0,
+    };
     this.impactShakeTimer = 0;
     this.impactShakeAmp = 0;
     this.lastHcImpactMs = 0;
     this.isSecurityEscorting = false;
     this.onHardcoreImpact = null;
     this.onSecurityEvent = null;
+    this.onSecurityNpcEject = null;
     this.onFrontBrawl = null;
     this.onWodClash = null;
+    this.onNagoyaPhase = null;
     this.heartTex = createHeartSpriteTexture();
     this.stageScreen = createStageScreenCanvas();
     this.mainScreenMesh = null;
@@ -208,6 +218,18 @@ export class LiveStageEngine {
       this.triggerImpactShake(0.24, 0.45);
       this.triggerCo2Jets();
       this.onWodClash?.();
+    };
+    this.crowdSystem.onNagoyaPhase = (phase, round, pos) => {
+      if (phase === 'push_open' && pos) {
+        this.spawnShockwave(pos, '#f472b6', 4.2);
+        this.triggerImpactShake(0.14, 0.25);
+      } else if (phase === 'encore_rush' && pos) {
+        this.spawnShockwave(pos, '#facc15', 2.4);
+      }
+      this.onNagoyaPhase?.(phase, round);
+    };
+    this.crowdSystem.onSecurityNpcEject = (info) => {
+      this.onSecurityNpcEject?.(info);
     };
     this.crowdSystem.onSecurityEvent = (ev) => {
       if (ev.type === 'grab') {
@@ -568,6 +590,14 @@ export class LiveStageEngine {
     return this.crowdSystem.triggerMonkeyRaid();
   }
 
+  triggerMassSurf(dur = 12.0) {
+    this.crowdSystem.triggerMassSurf(dur);
+  }
+
+  triggerMassLift(dur = 10.5) {
+    this.crowdSystem.triggerMassLift(dur);
+  }
+
   getCrowdStats() {
     return this.crowdStats;
   }
@@ -709,7 +739,7 @@ export class LiveStageEngine {
       : actionId === 'highfive'
       ? 1.25
       : actionId === 'center_aiaiai'
-      ? 10.5
+      ? 19.5
       : actionId === 'dogeza_kecha'
       ? 2.8
       : actionId === 'jizo'
@@ -776,7 +806,19 @@ export class LiveStageEngine {
       this.crowdSystem.setMode('wall_of_death', 11.0);
     } else if (actionId === 'center_aiaiai') {
       this.specialPose = { type: null, timer: 0 };
-      this.crowdSystem.setMode('center_aiaiai', 11.0);
+      this.crowdSystem.setMode('center_aiaiai', 19.6);
+      // 玩家顺势站到圆心位置作为领舞，直观感受被全场围观 → 全员跟挥 → 围拢喊アンコール → 推开重开圈！
+      if (this.area?.isFloor) {
+        const [zMin, zMax] = this.area.zRange;
+        this.playerPos.x = 0;
+        this.playerPos.z = Math.min(zMax - 2.6, zMin + 5.6);
+      }
+    } else if (actionId === 'mass_surf') {
+      this.crowdSystem.triggerMassSurf(12.5);
+      startSeamlessPose('surf', 7.0);
+    } else if (actionId === 'mass_lift') {
+      this.crowdSystem.triggerMassLift(11.0);
+      startSeamlessPose('lift', 8.0);
     } else if (actionId === 'highfive') {
       this.spawnShockwave({ x: this.playerPos.x, y: (this.area?.elevation || 0) + 1.35, z: this.playerPos.z - 0.35 }, '#facc15', 1.35);
     } else if (actionId === 'hardcore_pit') {
@@ -2029,6 +2071,10 @@ export class LiveStageEngine {
       this.crowdStats.airborneCount = res.airborneCount || 0;
       this.crowdStats.liftedCount = res.liftedCount || 0;
       this.crowdStats.wodPhase = res.wodPhase || null;
+      this.crowdStats.nagoyaPhase = res.nagoyaPhase || null;
+      this.crowdStats.secBusyCount = res.secBusyCount || 0;
+      this.crowdStats.secTotalCount = res.secTotalCount || 0;
+      this.crowdStats.npcEjectedCount = res.npcEjectedCount || 0;
     }
   }
 

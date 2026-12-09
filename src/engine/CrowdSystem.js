@@ -333,11 +333,18 @@ export class CrowdSystem {
     // 玩家行动涟漪传染波（你做动作，周围观众按距离依次沸腾跟进！）
     this.contagion = null; // { type, originX, originZ, age, duration }
     this.onCrowdEventLabel = null;
-    this.onSecurityEvent = null; // ({ type: 'chase'|'grab'|'ejected', reason })
+    this.onSecurityEvent = null; // ({ type: 'chase'|'grab'|'ejected'|'overwhelmed', reason })
+    this.onSecurityNpcEject = null; // ({ count, label }) 安保架走违规 NPC 厄介！
     this.onFrontBrawl = null; // ({ kind: 'manager_rail'|'kabeko_block'|'monkey_clash', pos, pushX, pushZ })
     this.onCrowdClashPos = null; // (pos, colorHex) 用于触发 3D 火花冲击波！
     this.onWodClash = null; // () 死墙左右分海完毕 -> 爆发对撞瞬间触发 CO2/震屏/冲击波！
+    this.onNagoyaPhase = null; // (phase, round, pos) 名古屋式アイアイアイ 4 阶段切换回调！
     this.wodClashFired = false;
+    this.massSurfTimer = 0;
+    this.massLiftTimer = 0;
+    this.massLiftSet = new Set();
+    this.npcEjectedCount = 0;
+    this.lastNagoyaKey = '';
   }
 
   build(venue, group) {
@@ -354,9 +361,11 @@ export class CrowdSystem {
     const texManager = createNpcShirtTexture('#0f172a', '前管', '最前管理', '#facc15', '#facc15');
     const texKabeko = createNpcShirtTexture('#2b0d14', '壁子', '护杆人墙', '#fecaca', '#ef4444');
     const texSecurity = createNpcShirtTexture('#090b12', '安保', 'SECURITY', '#f8fafc', '#94a3b8');
-    const texMonkey = createNpcShirtTexture('#ea580c', '猴', '后区厄介', '#fef08a', '#ffffff');
-    const texUtageWhite = createNpcShirtTexture('#f8fafc', '宴', '無規制', '#0f172a', '#ef4444');
-    const texUtageNavy = createNpcShirtTexture('#172554', '燃', 'FULL POWER', '#f8fafc', '#38bdf8');
+    // 参考 UtaGe!「宴」与 空色轨迹「空」经典大字 T 恤（彻底去掉「猴」字！）
+    const texUtageBlack = createNpcShirtTexture('#111827', '宴', 'UtaGe!', '#f8fafc', '#ef4444');
+    const texUtageWhite = createNpcShirtTexture('#f8fafc', '宴', 'UtaGe!', '#0f172a', '#ef4444');
+    const texSorairoSky = createNpcShirtTexture('#0284c7', '空', '空色轨迹', '#ffffff', '#bae6fd');
+    const texSorairoNavy = createNpcShirtTexture('#1e3a8a', '空', '空色轨迹', '#e0f2fe', '#38bdf8');
     const oshiTextures = group.members.map((m) =>
       createNpcShirtTexture(m.color, m.name.slice(0, 3), group.name.slice(0, 5), m.color === '#f8fafc' ? '#0f172a' : '#ffffff', '#ffffff')
     );
@@ -422,20 +431,29 @@ export class CrowdSystem {
       this.kabekoList.push(kabeko);
     });
 
-    // 2. 内场 42 名活跃精模厄介（其中 10 名为后区「猴子」暴走主力，背印「猴 / 后区厄介」，主动冲前排与前管互肘！）
+    // 2. 内场 42 名活跃精模厄介（后区暴走主力全员身穿「宴 / UtaGe!」或「空 / 空色轨迹」经典大字 T 恤！）
     const pitCenterZ = Math.min(zMax - 2.6, zMin + 5.6);
     const totalInnerHero = 42;
     for (let i = 0; i < totalInnerHero; i++) {
       const mIdx = i % group.members.length;
-      const isMonkey = i < 10;
-      const isRunner = i >= 10 && i < 30;
-      const tex = isMonkey ? texMonkey : isRunner ? (i % 2 === 0 ? texUtageWhite : texUtageNavy) : oshiTextures[mIdx];
-      const shirtCol = isMonkey ? '#ea580c' : isRunner ? (i % 2 === 0 ? '#f8fafc' : '#172554') : memberColors[mIdx];
+      const isMonkey = i < 12;
+      const isRunner = i >= 12 && i < 30;
+      const isUtage = i % 2 === 0;
+      const tex = isMonkey
+        ? isUtage ? texUtageBlack : texSorairoSky
+        : isRunner
+        ? isUtage ? texUtageWhite : texSorairoNavy
+        : oshiTextures[mIdx];
+      const shirtCol = isMonkey
+        ? isUtage ? '#111827' : '#0284c7'
+        : isRunner
+        ? isUtage ? '#f8fafc' : '#1e3a8a'
+        : memberColors[mIdx];
       const fan = buildHeroFan({
         shirtTex: tex,
         shirtColor: shirtCol,
-        hairColor: isMonkey ? (i % 2 === 0 ? '#f97316' : '#22c55e') : i % 5 === 0 ? '#4a3222' : '#181624',
-        penlightColor: isMonkey ? '#ff7b00' : memberColors[mIdx],
+        hairColor: isMonkey ? (i % 3 === 0 ? '#eab308' : '#181624') : i % 5 === 0 ? '#4a3222' : '#181624',
+        penlightColor: isMonkey ? (isUtage ? '#ef4444' : '#38bdf8') : memberColors[mIdx],
         hasCap: isMonkey ? i % 2 === 0 : i % 4 === 1,
         hasBackpack: !isMonkey && i % 3 === 2,
         hasTowel: isMonkey || i % 2 === 0,
@@ -443,16 +461,19 @@ export class CrowdSystem {
         faceTex: this.faceTex,
       });
       const angle = (i / totalInnerHero) * Math.PI * 2;
-      const rad = isMonkey ? 3.2 + (i % 3) * 1.15 : 2.2 + (i % 5) * 1.15;
+      const rad = isMonkey ? 3.1 + (i % 3) * 1.15 : 2.2 + (i % 5) * 1.15;
       fan.angle = angle;
       fan.radius = rad;
       fan.sideTeam = i % 2 === 0 ? -1 : 1;
+      fan.shirtBrand = isUtage ? '宴' : '空';
+      fan.caughtByGuard = null;
+      fan.ejectRespawnTimer = 0;
       fan.baseX = isMonkey
-        ? ((i - 4.5) / 4.5) * Math.min(4.6, venue.floorWidth * 0.36)
+        ? ((i - 5.5) / 5.5) * Math.min(4.8, venue.floorWidth * 0.37)
         : Math.max(-venue.floorWidth * 0.44, Math.min(venue.floorWidth * 0.44, Math.cos(angle) * rad));
       fan.baseY = 0;
       fan.baseZ = isMonkey
-        ? Math.min(zMax - 1.2, zMin + 4.4 + (i % 3) * 1.55)
+        ? Math.min(zMax - 1.2, zMin + 4.2 + (i % 3) * 1.55)
         : Math.max(zMin + 2.35, Math.min(zMax - 1.1, pitCenterZ + Math.sin(angle) * rad));
       fan.curX = fan.baseX;
       fan.curZ = fan.baseZ;
@@ -462,14 +483,18 @@ export class CrowdSystem {
       if (isMonkey) this.monkeyList.push(fan);
     }
 
-    // 3. 黑色制服大檐帽 SECURITY 安保小队（7 名：左右护栏翼位 + 中后场巡逻，规制场违规直接冲刺抓捕架出场！）
+    // 3. 黑色制服大檐帽 SECURITY 安保小队（有限 6 人：2 名驻守舞台与最前栏杆之间缓冲走道 + 4 名驻守左右两侧走道！）
+    const pitBufferZ = Math.max(2.35, frontBarrierZ - 0.52);
+    const aisleX = venue.floorWidth * 0.455;
     const secPositions = [
-      [-1, zMin + 0.55], [1, zMin + 0.55],
-      [-1, zMin + 3.8],  [1, zMin + 3.8],
-      [-1, zMin + 7.2],  [1, zMin + 7.2],
-      [0, zMax - 0.85],
+      { x: -Math.min(2.6, halfStage * 0.48), z: pitBufferZ, yaw: Math.PI, post: 'front_pit' },
+      { x: Math.min(2.6, halfStage * 0.48), z: pitBufferZ, yaw: Math.PI, post: 'front_pit' },
+      { x: -aisleX, z: zMin + 1.8, yaw: -Math.PI * 0.48, post: 'aisle_l' },
+      { x: aisleX, z: zMin + 1.8, yaw: Math.PI * 0.48, post: 'aisle_r' },
+      { x: -aisleX, z: Math.min(zMax - 1.2, zMin + 5.8), yaw: -Math.PI * 0.48, post: 'aisle_l' },
+      { x: aisleX, z: Math.min(zMax - 1.2, zMin + 5.8), yaw: Math.PI * 0.48, post: 'aisle_r' },
     ];
-    secPositions.forEach(([side, sz], sIdx) => {
+    secPositions.forEach((sp, sIdx) => {
       const sec = buildHeroFan({
         shirtTex: texSecurity,
         shirtColor: '#090b12',
@@ -479,15 +504,17 @@ export class CrowdSystem {
         role: 'security',
         faceTex: this.faceTex,
       });
-      sec.baseX = side === 0 ? 0 : side * (venue.floorWidth * 0.46);
+      sec.baseX = sp.x;
       sec.baseY = 0;
-      sec.baseZ = Math.min(zMax - 0.6, sz);
+      sec.baseZ = sp.z;
+      sec.baseYaw = sp.yaw;
       sec.curX = sec.baseX;
       sec.curZ = sec.baseZ;
-      sec.side = side;
+      sec.post = sp.post;
       sec.secRank = sIdx;
+      sec.npcArrest = null; // 独立抓捕违规 NPC 状态机（人数有限，抓了 A 就管不了 B！）
       sec.root.position.set(sec.baseX, sec.baseY, sec.baseZ);
-      sec.root.rotation.y = side * Math.PI * 0.45;
+      sec.root.rotation.y = sp.yaw;
       this.root.add(sec.root);
       this.heroFans.push(sec);
       this.securityGuards.push(sec);
@@ -496,8 +523,8 @@ export class CrowdSystem {
     // 4. 玩家托举 / 冲浪底座队友（4 名队友：托举时左右 2 人扛肩，冲浪时 4 人托举横躺身躯一路前送！）
     for (let k = 0; k < 4; k++) {
       const sup = buildHeroFan({
-        shirtTex: k % 2 === 0 ? texUtageWhite : texUtageNavy,
-        shirtColor: k % 2 === 0 ? '#f8fafc' : '#172554',
+        shirtTex: k % 2 === 0 ? texUtageWhite : texSorairoNavy,
+        shirtColor: k % 2 === 0 ? '#f8fafc' : '#1e3a8a',
         hairColor: k % 2 === 0 ? '#1b1826' : '#33221a',
         penlightColor: '#facc15',
         role: 'supporter',
@@ -508,13 +535,14 @@ export class CrowdSystem {
       this.supporters.push(sup);
     }
 
-    // 5. 无规场/高疯狂猴子自主人群冲浪 NPC（最多 3 人同时横躺滚海！）
-    for (let s = 0; s < 3; s++) {
+    // 5. 自主横躺冲浪 NPC 池（扩充至 6 人！全员身穿「宴 / 空」大字 T，规制场会被黑衣安保追捕，全体冲浪时源源不断管不过来！）
+    for (let s = 0; s < 6; s++) {
+      const isUtage = s % 2 === 0;
       const surfer = buildHeroFan({
-        shirtTex: s === 0 ? texMonkey : s === 1 ? texUtageWhite : oshiTextures[0],
-        shirtColor: s === 0 ? '#ea580c' : s === 1 ? '#f8fafc' : memberColors[0],
-        hairColor: s === 0 ? '#f97316' : '#1e1b29',
-        penlightColor: '#ff7b00',
+        shirtTex: isUtage ? (s % 4 === 0 ? texUtageBlack : texUtageWhite) : (s % 4 === 1 ? texSorairoSky : texSorairoNavy),
+        shirtColor: isUtage ? (s % 4 === 0 ? '#111827' : '#f8fafc') : (s % 4 === 1 ? '#0284c7' : '#1e3a8a'),
+        hairColor: s % 3 === 0 ? '#eab308' : '#1e1b29',
+        penlightColor: isUtage ? '#ef4444' : '#38bdf8',
         role: 'surfer',
         faceTex: this.faceTex,
       });
@@ -522,11 +550,13 @@ export class CrowdSystem {
       this.root.add(surfer.root);
       this.npcSurfers.push({
         fan: surfer,
+        brand: isUtage ? '宴' : '空',
         active: false,
+        caughtByGuard: null,
         x: 0,
         z: zMax - 2,
-        speed: 2.0 + s * 0.45,
-        cooldown: 4 + s * 6,
+        speed: 1.9 + (s % 3) * 0.42,
+        cooldown: 2.5 + s * 2.8,
       });
     }
 
@@ -545,16 +575,16 @@ export class CrowdSystem {
         faceTex: this.faceTex,
       });
       const baseL = buildHeroFan({
-        shirtTex: teamSide < 0 ? texUtageWhite : texUtageNavy,
-        shirtColor: teamSide < 0 ? '#f8fafc' : '#172554',
+        shirtTex: teamSide < 0 ? texUtageWhite : texSorairoNavy,
+        shirtColor: teamSide < 0 ? '#f8fafc' : '#1e3a8a',
         hairColor: '#181624',
         penlightColor: memberColors[mIdx],
         role: 'supporter',
         faceTex: this.faceTex,
       });
       const baseR = buildHeroFan({
-        shirtTex: teamSide < 0 ? texUtageNavy : texUtageWhite,
-        shirtColor: teamSide < 0 ? '#172554' : '#f8fafc',
+        shirtTex: teamSide < 0 ? texSorairoNavy : texUtageWhite,
+        shirtColor: teamSide < 0 ? '#1e3a8a' : '#f8fafc',
         hairColor: '#2d1e17',
         penlightColor: memberColors[mIdx],
         role: 'supporter',
@@ -713,23 +743,49 @@ export class CrowdSystem {
     this.kabekoList.forEach((k, idx) => {
       k.root.visible = idx < activeKabeko;
     });
-    const activeSec = [2, 3, 5, 7][this.securityLevel] ?? 5;
+    // 每场安保人数有限（0放任=0人 / 1温和=2人 / 2严管=4人 / 3铁腕=6人），发动全体起飞/冲浪就会管不过来！
+    const activeSec = [0, 2, 4, 6][this.securityLevel] ?? 4;
     this.securityGuards.forEach((s, idx) => {
       s.root.visible = idx < activeSec;
-    });
-    this.monkeyList.forEach((m) => {
-      if (m.tagSprite) m.tagSprite.visible = this.monkeyCraziness >= 1;
+      if (!s.root.visible) s.npcArrest = null;
     });
   }
 
-  // 触发黑衣制服安保规制抓捕出场！（仅规制场且安保力度 > 0 时生效）
+  // 触发全体冲浪潮（6 名「宴 / 空」T 恤厄介源源不断横躺滚海，直接让有限安保管不过来！）
+  triggerMassSurf(duration = 12.0) {
+    this.massSurfTimer = Math.max(this.massSurfTimer, duration);
+    this.npcSurfers.forEach((s, idx) => {
+      if (!s.active && !s.caughtByGuard) {
+        s.cooldown = idx * 0.55;
+      }
+    });
+    this.onCrowdEventLabel?.('🌊 全场「宴 / 空」大字T 集体冲浪潮爆发！！安保彻底管不过来了！！');
+  }
+
+  // 触发全体大起飞（10 名「宴 / 空」T 恤厄介同时踩背起飞，源源不断！）
+  triggerMassLift(duration = 10.5) {
+    this.massLiftTimer = Math.max(this.massLiftTimer, duration);
+    this.massLiftSet = new Set();
+    for (let i = 0; i < this.heroFans.length; i++) {
+      const f = this.heroFans[i];
+      if ((f.role === 'monkey' || f.role === 'runner') && this.massLiftSet.size < 10) {
+        this.massLiftSet.add(i);
+      }
+    }
+    this.onCrowdEventLabel?.('🙌 全场「宴 / 空」大字T 集体大起飞！！天空全是人，安保忙疯了！！');
+  }
+
+  // 触发黑衣制服安保规制抓捕玩家（仅抽调当前空闲安保！若全部安保都被违规冲浪/起飞 NPC 拖住，则管不过来让玩家趁乱逃脱！）
   triggerSecurityArrest(reason, playerPos) {
     if (!this.venue || this.securityLevel <= 0) return false;
-    if (this.securityArrest) return true; // 已经在抓捕中
-    const activeSec = [2, 3, 5, 7][this.securityLevel] ?? 5;
-    const pool = this.securityGuards.slice(0, activeSec);
-    if (!pool.length) return false;
-    const sorted = [...pool].sort(
+    if (this.securityArrest) return true;
+    const activeSec = [0, 2, 4, 6][this.securityLevel] ?? 4;
+    const freeGuards = this.securityGuards.slice(0, activeSec).filter((g) => !g.npcArrest);
+    if (!freeGuards.length) {
+      this.onSecurityEvent?.({ type: 'overwhelmed', reason });
+      return false;
+    }
+    const sorted = [...freeGuards].sort(
       (a, b) => Math.hypot(a.curX - playerPos.x, a.curZ - playerPos.z) - Math.hypot(b.curX - playerPos.x, b.curZ - playerPos.z)
     );
     const guards = sorted.slice(0, Math.min(2, sorted.length));
@@ -747,11 +803,12 @@ export class CrowdSystem {
     return true;
   }
 
-  // 主动触发一次后区猴子冲前排与前管/壁子互相肘击！
+  // 主动触发一次后区「宴 / 空」厄介冲前排与前管/壁子互相肘击！
   triggerMonkeyRaid() {
     if (!this.venue || !this.monkeyList.length || this.monkeyRaid) return false;
-    const count = this.monkeyCraziness >= 3 ? 7 : this.monkeyCraziness >= 2 ? 5 : 3;
-    const raiders = this.monkeyList.slice(0, Math.min(count, this.monkeyList.length));
+    const count = this.monkeyCraziness >= 3 ? 8 : this.monkeyCraziness >= 2 ? 5 : 3;
+    const raiders = this.monkeyList.filter((m) => !m.caughtByGuard && m.ejectRespawnTimer <= 0).slice(0, count);
+    if (!raiders.length) return false;
     const targetMgr = this.frontManagers[Math.floor(Math.random() * Math.max(1, this.frontManagers.length))];
     const targetX = targetMgr ? targetMgr.baseX : (Math.random() - 0.5) * 3.5;
     this.monkeyRaid = {
@@ -761,7 +818,7 @@ export class CrowdSystem {
       targetX,
       clashSparkTimer: 0,
     };
-    this.onCrowdEventLabel?.('🐒 后区猴子成群暴走冲向前排！！壁子＆前管紧急拦截！！');
+    this.onCrowdEventLabel?.('🔥 后区「宴 / 空」厄介成群暴走冲向前排！！前管＆壁子紧急拦截互肘！！');
     this.onFrontBrawl?.({
       kind: 'monkey_charge',
       pos: { x: targetX, y: 1.15, z: (this.frontBarrierZ ?? 2) + 1.2 },
@@ -983,6 +1040,8 @@ export class CrowdSystem {
 
     if (this.playerRailBrawlCooldown > 0) this.playerRailBrawlCooldown = Math.max(0, this.playerRailBrawlCooldown - dt);
     if (this.playerKabekoBlockCooldown > 0) this.playerKabekoBlockCooldown = Math.max(0, this.playerKabekoBlockCooldown - dt);
+    if (this.massSurfTimer > 0) this.massSurfTimer = Math.max(0, this.massSurfTimer - dt);
+    if (this.massLiftTimer > 0) this.massLiftTimer = Math.max(0, this.massLiftTimer - dt);
 
     if (this.crowdModeTimer > 0) {
       this.crowdModeTimer -= dt;
@@ -1240,34 +1299,81 @@ export class CrowdSystem {
 
     const activeEventType = this.crowdMode !== 'normal' ? this.crowdMode : this.autoEvent?.type || 'normal';
 
-    // ==================== 1.5 地面战区脉冲光环 + 死墙对撞事件 + 多组空中骑马战 + ハーコーピット NPC 乱入！ ====================
+    // ==================== 1.5 地面战区脉冲光环 + 死墙对撞事件 + 名古屋式アイアイアイ 4 阶段循环！ ====================
     let wodPhase = null;
     if (this.crowdMode === 'wall_of_death') {
       if (this.moshElapsed < 2.4) {
-        wodPhase = 'split'; // 左右分海列阵煽动
+        wodPhase = 'split';
       } else if (this.moshElapsed < 5.8) {
-        wodPhase = 'clash'; // 暴烈中心对撞！
+        wodPhase = 'clash';
         if (!this.wodClashFired) {
           this.wodClashFired = true;
           this.onWodClash?.({ x: 0, y: 0.12, z: pitCenterZ });
         }
       } else {
-        wodPhase = 'jump'; // 全员狂跳指差し混战
+        wodPhase = 'jump';
       }
+    }
+
+    // 名古屋式アイアイアイ（4 阶段循环）：
+    // ① solo_aiai (0~2.6s): 一人开圈站圆心独舞挥臂アイアイアイ，外圈围观打拍！
+    // ② crowd_aiai (2.6~5.6s): 周围一整圈观众全部跟着齐挥アイアイアイ！
+    // ③ encore_rush (5.6~8.4s): 全员冲进圆心围拢高举齐喊「アンコール！アンコール！」
+    // ④ push_open (8.4~9.6s): 随机推开人群重开新大圈，自动循环回 ①！
+    let nagoyaPhase = null;
+    let nagoyaRound = 0;
+    let nagoyaCx = 0;
+    let nagoyaCz = pitCenterZ;
+    let nagoyaLeaderIdx = -1;
+    if (this.crowdMode === 'center_aiaiai') {
+      const cycDur = 9.6;
+      const cycT = this.moshElapsed % cycDur;
+      nagoyaRound = Math.floor(this.moshElapsed / cycDur);
+      nagoyaCx = nagoyaRound % 3 === 0 ? 0 : nagoyaRound % 3 === 1 ? -1.45 : 1.45;
+      nagoyaCz = Math.max(zMin + 2.8, Math.min(zMax - 2.2, pitCenterZ + (nagoyaRound % 2 === 0 ? 0 : -0.65)));
+      if (cycT < 2.6) nagoyaPhase = 'solo_aiai';
+      else if (cycT < 5.6) nagoyaPhase = 'crowd_aiai';
+      else if (cycT < 8.4) nagoyaPhase = 'encore_rush';
+      else nagoyaPhase = 'push_open';
+
+      // 每轮挑一名「宴/空」精模领舞站在圆心（如果玩家本人就在圆心附近，则让领舞退到旁边由玩家C位领舞！）
+      const playerAtCenter = Math.hypot(playerPos.x - nagoyaCx, playerPos.z - nagoyaCz) < 1.85;
+      if (!playerAtCenter) {
+        const leaderPool = this.heroFans.findIndex((f, idx) => (f.role === 'monkey' || f.role === 'runner') && idx >= (nagoyaRound * 3) % 16);
+        nagoyaLeaderIdx = leaderPool >= 0 ? leaderPool : 14;
+      }
+
+      const key = `${nagoyaRound}:${nagoyaPhase}`;
+      if (key !== this.lastNagoyaKey) {
+        this.lastNagoyaKey = key;
+        this.onNagoyaPhase?.(nagoyaPhase, nagoyaRound, { x: nagoyaCx, y: 0.14, z: nagoyaCz });
+      }
+    } else {
+      this.lastNagoyaKey = '';
     }
 
     if (this.pitRingMesh) {
       const showRing = ['hardcore_pit', 'circle_cw', 'circle_ccw', 'mosh', 'wall_of_death', 'center_aiaiai'].includes(this.crowdMode);
       this.pitRingMesh.visible = showRing;
       if (showRing) {
-        this.pitRingMesh.position.z = pitCenterZ;
-        const aiaiWave = this.crowdMode === 'center_aiaiai' ? 0.55 + Math.abs(Math.sin(elapsed * 2.8)) * 0.52 : 1 + Math.sin(elapsed * 7) * 0.045;
-        this.pitRingMesh.scale.set(aiaiWave, aiaiWave, 1);
+        this.pitRingMesh.position.x = this.crowdMode === 'center_aiaiai' ? nagoyaCx : 0;
+        this.pitRingMesh.position.z = this.crowdMode === 'center_aiaiai' ? nagoyaCz : pitCenterZ;
+        const aiaiScale =
+          this.crowdMode === 'center_aiaiai'
+            ? nagoyaPhase === 'encore_rush'
+              ? 0.42 + Math.sin(elapsed * 12) * 0.05
+              : nagoyaPhase === 'push_open'
+              ? 1.18
+              : 1.0 + Math.sin(elapsed * 6) * 0.04
+            : 1 + Math.sin(elapsed * 7) * 0.045;
+        this.pitRingMesh.scale.set(aiaiScale, aiaiScale, 1);
         this.pitRingMesh.material.color.set(
           this.crowdMode === 'hardcore_pit' || this.crowdMode === 'wall_of_death'
             ? '#ef4444'
             : this.crowdMode === 'center_aiaiai'
-            ? '#f472b6'
+            ? nagoyaPhase === 'encore_rush'
+              ? '#facc15'
+              : '#f472b6'
             : this.crowdMode === 'mosh'
             ? '#facc15'
             : '#38bdf8'
@@ -1368,28 +1474,38 @@ export class CrowdSystem {
       });
     }
 
-    // ==================== 2. 自主人群冲浪 NPC（人数与频率随「后区猴子疯狂度」动态暴涨！） ====================
+    // ==================== 2. 自主人群冲浪 NPC（全体冲浪潮最多 6 人源源不断横躺滚海！规制场可被安保中途截胡带走！） ====================
     const qSurfSide = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI * 0.5);
     const qSurfRoll = new THREE.Quaternion();
     const axisY = new THREE.Vector3(0, 1, 0);
-    const maxSurfers = this.monkeyCraziness >= 3 ? 3 : this.monkeyCraziness >= 2 ? 2 : this.monkeyCraziness === 1 && this.unrestricted ? 1 : 0;
+    const isMassSurf = this.massSurfTimer > 0;
+    const maxSurfers = isMassSurf
+      ? 6
+      : this.monkeyCraziness >= 3
+      ? 4
+      : this.monkeyCraziness >= 2
+      ? 2
+      : this.monkeyCraziness === 1 && this.unrestricted
+      ? 1
+      : 0;
     this.npcSurfers.forEach((s, sIdx) => {
+      if (s.caughtByGuard) return; // 已被黑衣安保抓住架走中，由安保状态机接管！
       const canSurf =
         sIdx < maxSurfers &&
         mode === 'live' &&
         this.autoNpcEnabled &&
-        (this.monkeyCraziness >= 3 || isChorus || this.crowdMode === 'mosh');
+        (isMassSurf || this.monkeyCraziness >= 2 || isChorus || this.crowdMode === 'mosh');
       if (!canSurf) {
         s.fan.root.visible = false;
         s.active = false;
         return;
       }
       if (!s.active) {
-        s.cooldown -= dt * (this.monkeyCraziness >= 3 ? 2.1 : 1.0);
+        s.cooldown -= dt * (isMassSurf ? 3.4 : this.monkeyCraziness >= 3 ? 2.4 : 1.15);
         if (s.cooldown <= 0) {
           s.active = true;
-          s.x = (Math.random() - 0.5) * (this.venue.floorWidth * 0.52);
-          s.z = Math.min(zMax - 2.0, zMin + 12.0);
+          s.x = (Math.random() - 0.5) * (this.venue.floorWidth * 0.56);
+          s.z = Math.min(zMax - 1.8, zMin + 11.5);
           s.fan.root.visible = true;
         }
       } else {
@@ -1403,7 +1519,7 @@ export class CrowdSystem {
         if (s.z <= zMin + 0.6) {
           s.active = false;
           s.fan.root.visible = false;
-          s.cooldown = this.monkeyCraziness >= 3 ? 2.2 + Math.random() * 2.5 : 6 + Math.random() * 6;
+          s.cooldown = isMassSurf ? 0.9 + Math.random() * 1.2 : this.monkeyCraziness >= 3 ? 1.8 + Math.random() * 2.0 : 5 + Math.random() * 5;
         }
       }
     });
@@ -1442,19 +1558,172 @@ export class CrowdSystem {
 
     let airborneCount = 0;
     let liftedCount = this.npcSurfers.filter((s) => s.active).length + (showCavalry ? 6 : 0);
+    const activeSecCount = [0, 2, 4, 6][this.securityLevel] ?? 4;
+    let secBusyCount = this.securityArrest ? this.securityArrest.guards.length : 0;
+
+    // 规制场：空闲黑衣大檐帽安保主动扫描并追捕违规冲浪/起飞/冲排的「宴 / 空」厄介！
+    const findViolatingNpcTarget = (guard) => {
+      let best = null;
+      let bestDist = 999;
+      // 优先抓正在横躺滚海冲浪的 NPC（尤其快滚到舞台前走道的！）
+      for (const s of this.npcSurfers) {
+        if (!s.active || s.caughtByGuard) continue;
+        const d = Math.hypot(s.x - guard.curX, s.z - guard.curZ);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { kind: 'surfer', ref: s, label: `冲浪的「${s.brand}」T 厄介` };
+        }
+      }
+      if (best) return best;
+      // 其次抓正在场内违规起飞（massLift / autoEvent lift）或冲前排打架的「宴/空」厄介！
+      for (let i = 0; i < this.heroFans.length; i++) {
+        const f = this.heroFans[i];
+        if (!f.root.visible || f.caughtByGuard || f.ejectRespawnTimer > 0) continue;
+        const isLiftedNpc =
+          (this.massLiftTimer > 0 && this.massLiftSet.has(i)) ||
+          (activeEventType === 'multi_lift' && this.autoEvent?.liftSet?.has(i));
+        const isRaidingNpc = f.role === 'monkey' && raidRaidersSet.has(f) && this.monkeyRaid?.phase === 'clash';
+        if (!isLiftedNpc && !isRaidingNpc) continue;
+        const d = Math.hypot(f.curX - guard.curX, f.curZ - guard.curZ);
+        if (d < bestDist) {
+          bestDist = d;
+          best = {
+            kind: 'fan',
+            ref: f,
+            label: isLiftedNpc ? `起飞的「${f.shirtBrand || '宴'}」T 厄介` : `冲排互肘的「${f.shirtBrand || '空'}」T 厄介`,
+          };
+        }
+      }
+      return best;
+    };
 
     this.heroFans.forEach((fan, idx) => {
       if (!fan.root.visible) return;
       if (fan.brawlTimer > 0) fan.brawlTimer = Math.max(0, fan.brawlTimer - dt);
+      if (fan.ejectRespawnTimer > 0) {
+        fan.ejectRespawnTimer = Math.max(0, fan.ejectRespawnTimer - dt);
+        fan.root.position.set(fan.baseX, 0, zMax - 0.55);
+        return;
+      }
+      if (fan.caughtByGuard) return; // 正在被黑衣安保架出场，由安保状态机控制位置！
 
       if (fan.role === 'security') {
         if (arrestGuardsSet.has(fan)) return; // 正在抓捕押送玩家，由 0.1 接管！
-        // 平常巡逻警戒姿势：穿黑色制服戴大檐帽，双手交叉胸前/背后威严扫视内场！
-        const patrolZ = fan.baseZ + (this.securityLevel >= 2 ? Math.sin(elapsed * 0.85 + fan.secRank * 1.7) * 0.9 : 0);
-        fan.curX += (fan.baseX - fan.curX) * (1 - Math.exp(-3.5 * dt));
-        fan.curZ += (patrolZ - fan.curZ) * (1 - Math.exp(-3.5 * dt));
+        // 规制场且安保力度 > 0 时，空闲安保自动出击抓捕违规 NPC 厄介（每场人数有限，全体冲浪/起飞就会管不过来！）
+        if (mode === 'live' && !this.unrestricted && this.securityLevel > 0) {
+          if (!fan.npcArrest && Math.random() < dt * (0.9 + this.securityLevel * 0.7)) {
+            const target = findViolatingNpcTarget(fan);
+            if (target) {
+              target.ref.caughtByGuard = fan;
+              fan.npcArrest = {
+                phase: 'chase',
+                timer: 0,
+                kind: target.kind,
+                ref: target.ref,
+                label: target.label,
+                startX: target.kind === 'surfer' ? target.ref.x : target.ref.curX,
+                startZ: target.kind === 'surfer' ? target.ref.z : target.ref.curZ,
+              };
+            }
+          }
+        } else if (fan.npcArrest) {
+          // 切回无规制场时立刻释放被抓 NPC
+          fan.npcArrest.ref.caughtByGuard = null;
+          fan.npcArrest = null;
+        }
+
+        if (fan.npcArrest) {
+          secBusyCount++;
+          const na = fan.npcArrest;
+          na.timer += dt;
+          const speed = [5.0, 6.2, 7.6, 9.2][this.securityLevel] ?? 7.4;
+          const tRef = na.ref;
+          const tFan = na.kind === 'surfer' ? tRef.fan : tRef;
+
+          if (na.phase === 'chase') {
+            const tx = na.kind === 'surfer' ? tRef.x : tRef.curX;
+            const tz = na.kind === 'surfer' ? tRef.z : tRef.curZ;
+            const dx = tx - fan.curX;
+            const dz = tz - fan.curZ;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.1) {
+              const step = Math.min(d, speed * dt);
+              fan.curX += (dx / d) * step;
+              fan.curZ += (dz / d) * step;
+            }
+            const runS = Math.sin(elapsed * 18 + fan.secRank);
+            fan.root.position.set(fan.curX, Math.abs(runS) * 0.14, fan.curZ);
+            fan.root.rotation.y = Math.atan2(tx - fan.curX, tz - fan.curZ) + Math.PI;
+            fan.torsoPivot.rotation.set(-0.26, 0, 0);
+            fan.leftArm.shoulder.rotation.set(1.65 + runS * 0.65, 0, -0.2);
+            fan.rightArm.shoulder.rotation.set(1.65 - runS * 0.65, 0, 0.2);
+            fan.leftLeg.hip.rotation.set(runS * 0.72, 0, 0);
+            fan.rightLeg.hip.rotation.set(-runS * 0.72, 0, 0);
+
+            if (d < 0.85 || na.timer > 1.35) {
+              na.phase = 'escort';
+              na.timer = 0;
+              na.startX = tx;
+              na.startZ = tz;
+              if (na.kind === 'surfer') {
+                tFan.root.quaternion.identity();
+                tFan.root.visible = true;
+              }
+            }
+          } else {
+            // 架着违规「宴 / 空」厄介一路拖向后区出口！
+            const escortDur = 2.6;
+            const p = Math.min(1, na.timer / escortDur);
+            const exitX = Math.max(-this.venue.floorWidth * 0.42, Math.min(this.venue.floorWidth * 0.42, fan.baseX * 0.7));
+            const exitZ = zMax - 0.65;
+            const curX = na.startX + (exitX - na.startX) * p;
+            const curZ = na.startZ + (exitZ - na.startZ) * p;
+            fan.curX = curX + 0.44;
+            fan.curZ = curZ;
+            const march = Math.sin(elapsed * 14 + fan.secRank);
+            fan.root.position.set(fan.curX, Math.abs(march) * 0.08, fan.curZ);
+            fan.root.rotation.y = Math.PI;
+            fan.torsoPivot.rotation.set(-0.14, 0, 0);
+            fan.leftArm.shoulder.rotation.set(1.25, 0, -0.45);
+            fan.rightArm.shoulder.rotation.set(0.85, 0, 0.18);
+            fan.leftLeg.hip.rotation.set(march * 0.55, 0, 0);
+            fan.rightLeg.hip.rotation.set(-march * 0.55, 0, 0);
+
+            // 被架走的违规厄介在安保身侧挣扎扭动
+            tFan.root.position.set(curX - 0.12, Math.abs(march) * 0.06, curZ + 0.06);
+            tFan.root.rotation.set(0, Math.PI + Math.sin(elapsed * 16) * 0.2, 0);
+            tFan.torsoPivot.rotation.set(0.18, 0, Math.sin(elapsed * 15) * 0.16);
+            tFan.leftArm.shoulder.rotation.set(1.85, 0, -0.55);
+            tFan.rightArm.shoulder.rotation.set(1.85, 0, 0.55);
+            tFan.curX = curX - 0.12;
+            tFan.curZ = curZ + 0.06;
+
+            if (p >= 1) {
+              this.npcEjectedCount++;
+              const ejectedLabel = na.label;
+              if (na.kind === 'surfer') {
+                tRef.active = false;
+                tRef.caughtByGuard = null;
+                tFan.root.visible = false;
+                tRef.cooldown = this.massSurfTimer > 0 ? 1.1 + Math.random() * 1.2 : 3.2 + Math.random() * 3.0;
+              } else {
+                tRef.caughtByGuard = null;
+                tRef.ejectRespawnTimer = 3.5; // 罚站几秒后新的厄介又涌回来！
+              }
+              fan.npcArrest = null;
+              this.onSecurityNpcEject?.({ count: this.npcEjectedCount, label: ejectedLabel });
+            }
+          }
+          return;
+        }
+
+        // 正常驻守巡逻：舞台与最前栏杆之间走道 + 左右两侧走道！
+        const patrolX = fan.post === 'front_pit' ? fan.baseX + Math.sin(elapsed * 0.9 + fan.secRank * 2.1) * 1.15 : fan.baseX;
+        const patrolZ = fan.post === 'front_pit' ? fan.baseZ : fan.baseZ + (this.securityLevel >= 2 ? Math.sin(elapsed * 0.85 + fan.secRank * 1.7) * 1.0 : 0);
+        fan.curX += (patrolX - fan.curX) * (1 - Math.exp(-3.8 * dt));
+        fan.curZ += (patrolZ - fan.curZ) * (1 - Math.exp(-3.8 * dt));
         fan.root.position.set(fan.curX, 0, fan.curZ);
-        fan.root.rotation.y = fan.side === 0 ? 0 : fan.side * Math.PI * 0.45 + Math.sin(elapsed * 0.7 + fan.secRank) * 0.2;
+        fan.root.rotation.y = (fan.baseYaw ?? 0) + Math.sin(elapsed * 0.75 + fan.secRank) * 0.18;
         fan.torsoPivot.rotation.set(0, 0, 0);
         fan.leftArm.shoulder.rotation.set(0.45, 0, 0.38);
         fan.leftArm.elbow.rotation.set(1.1, 0, 0);
@@ -1735,18 +2004,68 @@ export class CrowdSystem {
             fan.rightArm.shoulder.rotation.set(2.65, 0, 0.3);
           }
         } else if (localEvent === 'center_aiaiai') {
-          // 🫶 中心アイアイアイ：全员围圈面朝圆心 -> 节拍式向圆心涌入高举双臂齐跳大喊「あーい！あい！」→ 拉开再涌入！
-          const surge = 0.5 + 0.5 * Math.sin(elapsed * 4.4);
-          const baseR = Math.max(2.6, Math.min(this.venue.floorWidth * 0.40, fan.radius));
-          const curR = baseR * (1.08 - surge * 0.56);
-          x = Math.cos(fan.angle) * curR;
-          z = Math.max(zMin + 1.2, Math.min(zMax - 0.8, pitCenterZ + Math.sin(fan.angle) * curR));
-          rotY = Math.atan2(-x, pitCenterZ - z) + Math.PI; // 全员面朝圆心！
-          const hop = Math.pow(Math.max(0, Math.sin(elapsed * 5.6 + (idx % 3) * 0.25)), 1.3);
-          y += hop * 0.62;
-          torsoPitch = -0.18 + hop * 0.22;
-          fan.leftArm.shoulder.rotation.set(2.45 + hop * 0.55, 0, -0.32);
-          fan.rightArm.shoulder.rotation.set(2.45 + hop * 0.55, 0, 0.32);
+          // 🫶 正宗名古屋式アイアイアイ 4 阶段循环：
+          // ① solo_aiai：一人站圆心独舞大挥アイアイアイ，外圈围观拍手
+          // ② crowd_aiai：周围一整圈人全部跟着大挥アイアイアイ！
+          // ③ encore_rush：全员狂奔围拢到圆心齐举拳高喊「アンコール！アンコール！」
+          // ④ push_open：推开人群重新清空大圈 → 自动循环回 ①！
+          const isLeader = idx === nagoyaLeaderIdx;
+          const baseR = Math.max(3.4, Math.min(this.venue.floorWidth * 0.41, fan.radius * 1.05));
+          const aiaiWave = Math.sin(elapsed * 7.5);
+          if (isLeader) {
+            // 中心领舞者站在圆心正中央！
+            x = nagoyaCx;
+            z = nagoyaCz;
+            rotY = Math.sin(elapsed * 2.2) * 0.65;
+            const hop = Math.pow(Math.max(0, Math.sin(elapsed * 6.8)), 1.3);
+            y += nagoyaPhase === 'encore_rush' ? hop * 0.35 : hop * 0.56;
+            if (nagoyaPhase === 'encore_rush') {
+              // 被围住时双手高举迎合全员 アンコール！
+              fan.leftArm.shoulder.rotation.set(2.8 + hop * 0.3, 0, -0.25);
+              fan.rightArm.shoulder.rotation.set(2.8 + hop * 0.3, 0, 0.25);
+            } else {
+              // 招牌アイアイアイ：双臂高举过顶左右大弧度同步横挥！
+              fan.leftArm.shoulder.rotation.set(2.65, 0, -0.35 + aiaiWave * 0.55);
+              fan.rightArm.shoulder.rotation.set(2.65, 0, 0.35 + aiaiWave * 0.55);
+            }
+          } else {
+            let curR = baseR;
+            if (nagoyaPhase === 'encore_rush') {
+              curR = 1.15 + (idx % 4) * 0.36; // 围上去把圆心团团围住！
+            } else if (nagoyaPhase === 'push_open') {
+              curR = baseR * 1.18; // 猛推开重开大圆圈！
+            }
+            x = Math.max(-this.venue.floorWidth * 0.45, Math.min(this.venue.floorWidth * 0.45, nagoyaCx + Math.cos(fan.angle) * curR));
+            z = Math.max(zMin + 1.2, Math.min(zMax - 0.8, nagoyaCz + Math.sin(fan.angle) * curR));
+            rotY = Math.atan2(nagoyaCx - x, nagoyaCz - z) + Math.PI; // 全员面朝圆心！
+            if (nagoyaPhase === 'solo_aiai') {
+              // 阶段 1：外圈围观打拍子，把舞台让给圆心 1 人！
+              const clap = Math.abs(Math.sin(elapsed * 8 + fan.phase));
+              y += clap * 0.10;
+              fan.leftArm.shoulder.rotation.set(1.25 + clap * 0.25, 0, -0.12);
+              fan.leftArm.elbow.rotation.set(1.15, 0, 0);
+              fan.rightArm.shoulder.rotation.set(1.25 + clap * 0.25, 0, 0.12);
+              fan.rightArm.elbow.rotation.set(1.15, 0, 0);
+            } else if (nagoyaPhase === 'crowd_aiai') {
+              // 阶段 2：周围一整圈人全部跟着高举双臂左右大挥アイアイアイ！
+              const hop = Math.pow(Math.max(0, Math.sin(elapsed * 6.8 + (idx % 3) * 0.15)), 1.3);
+              y += hop * 0.58;
+              fan.leftArm.shoulder.rotation.set(2.68, 0, -0.32 + aiaiWave * 0.58);
+              fan.rightArm.shoulder.rotation.set(2.68, 0, 0.32 + aiaiWave * 0.58);
+            } else if (nagoyaPhase === 'encore_rush') {
+              // 阶段 3：围上去挤成一团，齐举拳头高喊「アンコール！アンコール！」
+              const pump = Math.pow(Math.max(0, Math.sin(elapsed * 7.8)), 1.2);
+              y += pump * 0.42;
+              torsoPitch = -0.18;
+              fan.leftArm.shoulder.rotation.set(2.45 + pump * 0.6, 0, -0.18);
+              fan.rightArm.shoulder.rotation.set(2.45 + pump * 0.6, 0, 0.18);
+            } else {
+              // 阶段 4：向外推开人群重新开大圈！
+              y += Math.abs(Math.sin(elapsed * 14 + fan.phase)) * 0.22;
+              fan.leftArm.shoulder.rotation.set(1.45, 0, -0.85);
+              fan.rightArm.shoulder.rotation.set(1.45, 0, 0.85);
+            }
+          }
         } else if (localEvent === 'katakumi' || contagionType === 'katakumi') {
           // 🤝 肩組み：周围厄介勾肩搭背、双臂横搭左右肩头整齐左右摇摆！
           const sway = Math.sin(beatPhase * Math.PI);
@@ -1792,10 +2111,14 @@ export class CrowdSystem {
           y += Math.abs(Math.cos(beatPhase * Math.PI * 2)) * 0.22;
           fan.leftArm.shoulder.rotation.set(1.95 + wave * 0.4, 0, -0.2);
           fan.rightArm.shoulder.rotation.set(1.95 - wave * 0.4, 0, 0.2);
-        } else if ((localEvent === 'multi_lift' && this.autoEvent?.liftSet?.has(idx)) || (isWildFloor && isOchisabi && this.autoLiftEnabled && (idx === 14 || idx === 20))) {
-          y += 1.48 + Math.sin(elapsed * 6 + fan.phase) * 0.06;
-          fan.leftArm.shoulder.rotation.set(2.45 + Math.sin(elapsed * 12) * 0.25, 0, -0.35);
-          fan.rightArm.shoulder.rotation.set(2.45 - Math.sin(elapsed * 12) * 0.25, 0, 0.35);
+        } else if (
+          (this.massLiftTimer > 0 && this.massLiftSet.has(idx)) ||
+          (localEvent === 'multi_lift' && this.autoEvent?.liftSet?.has(idx)) ||
+          (isWildFloor && isOchisabi && this.autoLiftEnabled && (idx === 14 || idx === 20))
+        ) {
+          y += 1.52 + Math.sin(elapsed * 6.5 + fan.phase) * 0.08;
+          fan.leftArm.shoulder.rotation.set(2.55 + Math.sin(elapsed * 12) * 0.25, 0, -0.35);
+          fan.rightArm.shoulder.rotation.set(2.55 - Math.sin(elapsed * 12) * 0.25, 0, 0.35);
         } else if (isOchisabi || localEvent === 'kecha_wave') {
           torsoPitch = -0.24;
           const k = Math.sin(elapsed * 13 + fan.phase) * 0.45;
@@ -1942,15 +2265,28 @@ export class CrowdSystem {
             armPitch = -0.15 - Math.abs(wave) * 0.85;
           }
         } else if (activeEventType === 'center_aiaiai') {
-          // 200+ 内场海同步向圆心涌动齐跳大喊 アイアイアイ！
-          const surge = 0.5 + 0.5 * Math.sin(elapsed * 4.4);
-          const curR = Math.max(2.0, Math.min(this.venue.floorWidth * 0.44, m.radius * (1.06 - surge * 0.48)));
-          x = Math.cos(m.angle) * curR;
-          z = Math.max(zMin + 1.0, Math.min(zMax - 0.7, pitCenterZ + Math.sin(m.angle) * curR));
-          yaw = Math.atan2(-x, pitCenterZ - z) + Math.PI;
-          const hop = Math.pow(Math.max(0, Math.sin(elapsed * 5.6 + (i % 4) * 0.2)), 1.3);
-          y += hop * 0.58;
-          armPitch = -0.12 - hop * 0.92;
+          // 200+ 内场海同步执行名古屋式アイアイアイ 4 阶段：围观打拍 → 全员跟挥 → 围拢喊アンコール → 推开重开圈！
+          const baseR = Math.max(3.6, Math.min(this.venue.floorWidth * 0.44, m.radius));
+          const curR = nagoyaPhase === 'encore_rush' ? 1.55 + (i % 5) * 0.35 : nagoyaPhase === 'push_open' ? baseR * 1.15 : baseR;
+          x = Math.max(-this.venue.floorWidth * 0.46, Math.min(this.venue.floorWidth * 0.46, nagoyaCx + Math.cos(m.angle) * curR));
+          z = Math.max(zMin + 1.0, Math.min(zMax - 0.7, nagoyaCz + Math.sin(m.angle) * curR));
+          yaw = Math.atan2(nagoyaCx - x, nagoyaCz - z) + Math.PI;
+          if (nagoyaPhase === 'solo_aiai') {
+            y += Math.abs(Math.sin(elapsed * 8 + m.phase)) * 0.08;
+            armPitch = -0.35;
+          } else if (nagoyaPhase === 'crowd_aiai') {
+            const hop = Math.pow(Math.max(0, Math.sin(elapsed * 6.8 + (i % 3) * 0.15)), 1.3);
+            y += hop * 0.54;
+            armPitch = -0.12 - hop * 0.85;
+            armRoll = Math.sin(elapsed * 7.5) * 0.58;
+          } else if (nagoyaPhase === 'encore_rush') {
+            const pump = Math.pow(Math.max(0, Math.sin(elapsed * 7.8)), 1.2);
+            y += pump * 0.40;
+            armPitch = -0.10 - pump * 0.92;
+          } else {
+            y += Math.abs(Math.sin(elapsed * 14 + m.phase)) * 0.2;
+            armPitch = -0.45;
+          }
         } else if (activeEventType === 'mosh') {
           // 全场大规模 Wall of Death -> 狂暴高速对撞冲锋！
           const sideSign = m.baseX >= 0 ? 1 : -1;
@@ -2048,7 +2384,16 @@ export class CrowdSystem {
     this.hairInst.instanceMatrix.needsUpdate = true;
     this.armInst.instanceMatrix.needsUpdate = true;
     this.stickInst.instanceMatrix.needsUpdate = true;
-    return { ...securityOut, airborneCount, liftedCount, wodPhase };
+    return {
+      ...securityOut,
+      airborneCount,
+      liftedCount,
+      wodPhase,
+      nagoyaPhase,
+      secBusyCount,
+      secTotalCount: activeSecCount,
+      npcEjectedCount: this.npcEjectedCount,
+    };
   }
 
   clear() {

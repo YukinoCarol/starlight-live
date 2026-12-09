@@ -250,13 +250,13 @@ export default function LobbyModal({
               </button>
               <button
                 className="btn btn-sm"
-                style={{ borderColor: '#38bdf8', color: '#bae6fd' }}
+                style={{ borderColor: '#f43f5e', color: '#fecdd3' }}
                 onClick={() => {
                   setConfig((prev) => ({ ...prev, unrestricted: false }));
-                  onUpdateCrowdPrefs?.({ securityLevel: 3, managerAttitude: 2, monkeyCraziness: 2 });
+                  onUpdateCrowdPrefs?.({ securityLevel: 2, managerAttitude: 3, monkeyCraziness: 3 });
                 }}
               >
-                🚨 严管规制体验（黑衣安保秒抓）
+                🔥 混沌规制修罗场（前管壁子互肘＋安保抓不完的宴/空冲浪潮！）
               </button>
               <button
                 className="btn btn-sm"
@@ -266,7 +266,7 @@ export default function LobbyModal({
                   onUpdateCrowdPrefs?.({ securityLevel: 0, managerAttitude: 3, monkeyCraziness: 3 });
                 }}
               >
-                💀 地狱修罗场（前管壁子 vs 暴走猴子）
+                💀 无规制地狱场（全员放飞·前管死守）
               </button>
             </div>
 
@@ -326,10 +326,10 @@ export default function LobbyModal({
                   </div>
                 </div>
 
-                {/* 3. 后区猴子疯狂程度 */}
+                {/* 3. 后区「宴 / 空」厄介疯狂程度 */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#fdba74' }}>
-                    🐒 后区猴子疯狂度：{['0 乖巧打Call', '1 活跃应援', '2 暴走厄介', '3 地狱无规'][crowdPrefs.monkeyCraziness ?? 2]}
+                    🔥 后区「宴/空」厄介疯狂度：{['0 乖巧打Call', '1 活跃应援', '2 暴走冲浪', '3 源源不断起飞'][crowdPrefs.monkeyCraziness ?? 2]}
                   </div>
                   <div className="pill-row">
                     {[0, 1, 2, 3].map((lv) => (
@@ -344,7 +344,7 @@ export default function LobbyModal({
                     ))}
                   </div>
                   <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
-                    越高起飞/冲浪/压缩/开圈越密，猴子还会主动冲前排与前管互相肘击！
+                    身穿「宴 / 空」大字T！规制场安保会不断抓走违规者，但人数有限管不过来，依然源源不断起飞冲浪＆冲前排互肘！
                   </div>
                 </div>
               </div>

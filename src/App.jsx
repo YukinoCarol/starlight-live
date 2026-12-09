@@ -402,6 +402,29 @@ export default function App() {
       showToast('💥 死墙 Wall of Death 暴烈中心对撞！！舞台 CO2 气柱喷射！！');
       pushCrowdShout('ウォー・オブ・デス突撃ああああ！！💥💨');
     };
+    eng.onNagoyaPhase = (phase, round) => {
+      if (phase === 'solo_aiai') {
+        audioEngine.playSfx('aiaiai');
+        showToast(`🫶 名古屋式 ①（第 ${round + 1} 轮）：一人站圆心挥舞アイアイアイ！周围开圈围观！`);
+        pushCrowdShout('開けろ開けろ！中心ソロ・アイアイアイ！！🫶');
+      } else if (phase === 'crowd_aiai') {
+        audioEngine.playSfx('aiaiai');
+        showToast('🫶 名古屋式 ②：周围一整圈全员跟着齐挥アイアイアイ！！');
+        pushCrowdShout('あーい！あーい！あーい！あーい！！全員でアイアイ！！🫶');
+      } else if (phase === 'encore_rush') {
+        audioEngine.playSfx('encore_chant');
+        showToast('📣 名古屋式 ③：全员围拢冲进圆心齐喊「アンコール！アンコール！」');
+        pushCrowdShout('アンコール！アンコール！アンコール！！📣');
+      } else if (phase === 'push_open') {
+        audioEngine.playSfx('shove');
+        showToast('💥 名古屋式 ④：推开人群重新开大圈！准备下一轮アイアイアイ！！');
+        pushCrowdShout('押し広げろ！！もう一回サークル開くぞ！！💥');
+      }
+    };
+    eng.onSecurityNpcEject = ({ count, label }) => {
+      audioEngine.playSfx('whistle_soft');
+      pushCrowdShout(`🛡 黑衣安保架走了${label}（本场已架走 ${count} 人）但后面又有人飞起来了！`);
+    };
     eng.onSecurityEvent = (ev) => {
       if (ev.type === 'chase') {
         audioEngine.playSfx('whistle_eject');
@@ -418,6 +441,9 @@ export default function App() {
         if (tpIdx >= 0) setCamModeIdx(tpIdx);
         showToast(`🛡 已被两名黑衣安保死死架住双臂！正在规制架离内场...`);
         pushCrowdShout('うわあああ被黑衣保安架住了！！草！！🛡');
+      } else if (ev.type === 'overwhelmed') {
+        showToast(`😈 场上安保都在忙着抓捕违规冲浪/起飞的「宴 / 空」厄介，根本管不过来！你趁乱逃过一劫！`);
+        pushCrowdShout('草！！安保忙疯了根本管不过来！！全员继续起飞！！🌊');
       } else if (ev.type === 'ejected') {
         audioEngine.playSfx('whistle_eject');
         setSecurityBanner({ phase: 'ejected', reason: ev.reason });
@@ -664,6 +690,10 @@ export default function App() {
           airborneCount: cStats.airborneCount || 0,
           liftedCount: cStats.liftedCount || 0,
           wodPhase: cStats.wodPhase || null,
+          nagoyaPhase: cStats.nagoyaPhase || null,
+          secBusyCount: cStats.secBusyCount || 0,
+          secTotalCount: cStats.secTotalCount || 0,
+          npcEjectedCount: cStats.npcEjectedCount || 0,
         }));
         const mUi = engineRef.current?.getMasaiUiState();
         if (mUi) setMasaiUi({ ...mUi });
@@ -787,7 +817,8 @@ export default function App() {
       // 安保力度 1~2 为「1次警告 → 2次黑衣安保强制架出场」（吸收自 HEROINES LIVE）；安保力度 3 铁腕则初犯即刻秒抓！
       const BANNED_IN_REGULATED = new Set([
         'lift', 'surf', 'dive', 'mosh', 'circle_cw', 'circle_ccw',
-        'wall_of_death', 'center_aiaiai', 'hardcore_pit', ...HARDCORE_MOVE_IDS,
+        'wall_of_death', 'center_aiaiai', 'mass_surf', 'mass_lift',
+        'hardcore_pit', ...HARDCORE_MOVE_IDS,
       ]);
       if (!configRef.current.unrestricted && crowdPrefsRef.current.securityLevel > 0 && BANNED_IN_REGULATED.has(item.id)) {
         const secLv = crowdPrefsRef.current.securityLevel;
@@ -862,10 +893,25 @@ export default function App() {
         const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
         if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
         setActiveFloorEvent('center_aiaiai');
-        showToast('🫶 中心アイアイアイ！全场围圈向心涌入高举双臂齐喊「あーい！あい！あい！」');
-        pushCrowdShout('中心集まれ！！あーい！あーい！あーい！あーい！！🫶');
+        showToast('🫶 名古屋式アイアイアイ开圈！中心ソロ → 全员跟挥 → 围喊アンコール → 推开重开循环！');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 19800);
+      } else if (item.id === 'mass_surf') {
+        const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
+        if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
+        setActiveFloorEvent('surf');
+        showToast('🌊 发动全体冲浪潮！6 名「宴 / 空」大字T 连续滚海，有限安保根本管不过来！！');
+        pushCrowdShout('全体サーフだあああ！！安保管不过来了！！🌊');
         window.clearTimeout(window.__floorEvTimer);
         window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 11000);
+      } else if (item.id === 'mass_lift') {
+        const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
+        if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
+        setActiveFloorEvent('lift');
+        showToast('🙌 发动全体大起飞！10 名「宴 / 空」大字T 同时起飞，安保满场抓不完！！');
+        pushCrowdShout('全体リフト！！空が人で埋まったあああ！！🙌');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 10000);
       } else if (item.id === 'highfive') {
         showToast('✋ 与周围同担激情击掌！！全场氛围瞬间拉满！');
         pushCrowdShout('イェーイ！！ハイタッチ最高！！✋');
@@ -1649,8 +1695,17 @@ export default function App() {
           }}
           onTriggerMonkeyRaid={() => {
             const ok = engineRef.current?.triggerMonkeyRaid();
-            if (ok) showToast('🐒 已触发后区猴子暴走冲前排！前管＆壁子迎面开肘拦截！');
-            else showToast('🐒 后区猴子正在前排混战中！');
+            if (ok) showToast('🔥 已触发后区「宴 / 空」厄介冲前排！前管＆壁子迎面开肘互撞！');
+            else showToast('🔥 前排正在激烈互肘混战中！');
+          }}
+          onTriggerChaosWave={() => {
+            engineRef.current?.triggerMonkeyRaid();
+            engineRef.current?.triggerMassSurf(13.0);
+            engineRef.current?.triggerMassLift(11.5);
+            const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
+            if (overviewIdx >= 0) setCamModeIdx(overviewIdx);
+            showToast('💀 混沌修罗场全开！前管壁子＆宴/空互肘 + 安保满场狂抓 + 源源不断起飞冲浪！');
+            pushCrowdShout('修罗场爆发！！前排互肘、安保狂抓、天上全在飞！！💀🌊');
           }}
           controlPrefs={controlPrefs}
           onUpdateControlPrefs={(patch) => setControlPrefs((prev) => ({ ...prev, ...patch }))}

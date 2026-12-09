@@ -103,6 +103,7 @@ export default function LiveHUD({
   securityStrikes,
   onTriggerCo2,
   onTriggerMonkeyRaid,
+  onTriggerChaosWave,
   controlPrefs,
   onUpdateControlPrefs,
   // 手机直拍模式
@@ -661,7 +662,9 @@ export default function LiveHUD({
                         : `規制 LIVE${securityStrikes > 0 ? ` · 警告 ${securityStrikes}/2` : ''}`}
                     </span>
                     <span className="mobile-hide" style={{ fontSize: 10.5, color: '#f472b6', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                      {hudState.liftedCount > 0
+                      {!config.unrestricted && hudState.secTotalCount > 0 && (hudState.secBusyCount > 0 || hudState.npcEjectedCount > 0)
+                        ? `🛡 安保 ${hudState.secBusyCount}/${hudState.secTotalCount} 抓捕中 · 已架走 ${hudState.npcEjectedCount}人`
+                        : hudState.liftedCount > 0
                         ? `🙌 リフト ${hudState.liftedCount}人`
                         : hudState.airborneCount > 0
                         ? `⚡ 空中 ${hudState.airborneCount}人`
@@ -1153,7 +1156,7 @@ export default function LiveHUD({
                 {drawerOpen && (
                   <div className="motion-drawer scroll-thin" style={{ maxHeight: 330 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <strong style={{ fontSize: 13, color: '#fbcfe8' }}>✦ 精选打Call・ヲタ芸・开圈死墙动作库 (25)</strong>
+                      <strong style={{ fontSize: 13, color: '#fbcfe8' }}>✦ 精选打Call・ヲタ芸・开圈死墙动作库 (27)</strong>
                       <button className="btn btn-sm" onClick={() => setDrawerOpen(false)}>
                         关闭
                       </button>
@@ -1397,9 +1400,17 @@ export default function LiveHUD({
                   </div>
                 ) : activeFloorEvent === 'center_aiaiai' ? (
                   <div className="context-combo-bar combo-chain-bar">
-                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 中心アイアイアイ', points: 160 })}>🫶 喊アイアイ!</button>
+                    <span style={{ fontSize: 10, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>
+                      {hudState.nagoyaPhase === 'solo_aiai'
+                        ? '🫶 ① 中心ソロ挥舞!'
+                        : hudState.nagoyaPhase === 'crowd_aiai'
+                        ? '🫶 ② 全员跟着アイアイ!'
+                        : hudState.nagoyaPhase === 'encore_rush'
+                        ? '📣 ③ アンコール！'
+                        : '💥 ④ 推开重开圈!'}
+                    </span>
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 名古屋式アイアイ', points: 180 })}>🫶 续轮アイアイ</button>
                     <button className="masai-chip hold" onClick={() => onAction({ id: 'wall_of_death', label: '🧱 开死墙 / WOD', points: 340 })}>🧱 转开死墙</button>
-                    <button className="masai-chip on" onClick={() => onAction({ id: 'circle_cw', label: '🌀 サークル开圈 ↻', points: 280 })}>🌀 转サークル</button>
                     <button className="masai-chip" onClick={onEndFloorEvent}>終了</button>
                   </div>
                 ) : activeFloorEvent === 'surf' ? (
@@ -1536,7 +1547,7 @@ export default function LiveHUD({
                     className={`masai-chip ${drawerOpen ? 'on' : ''}`}
                     onClick={() => setDrawerOpen((v) => !v)}
                   >
-                    {drawerOpen ? '▾ 动作库' : '▴ 动作库'}<span className="kb-key">(25)</span>
+                    {drawerOpen ? '▾ 动作库' : '▴ 动作库'}<span className="kb-key">(27)</span>
                   </button>
                 </div>
 
@@ -1872,7 +1883,7 @@ export default function LiveHUD({
 
                 <div>
                   <div style={{ fontSize: 11.5, color: '#fdba74', fontWeight: 800, marginBottom: 4 }}>
-                    🐒 后区猴子疯狂度：{['乖巧', '活跃', '暴走厄介', '地狱无规'][crowdPrefs.monkeyCraziness ?? 2]}
+                    🔥 后区「宴/空」疯狂度：{['乖巧', '活跃', '暴走冲浪', '地狱起飞'][crowdPrefs.monkeyCraziness ?? 2]}
                   </div>
                   <div className="pill-row">
                     {[0, 1, 2, 3].map((lv) => (
@@ -1888,16 +1899,28 @@ export default function LiveHUD({
                   </div>
                 </div>
 
-                <button
-                  className="btn btn-sm"
-                  style={{ borderColor: '#f97316', color: '#fed7aa' }}
-                  onClick={() => {
-                    onTriggerMonkeyRaid?.();
-                    setSettingsOpen(false);
-                  }}
-                >
-                  🐒 立刻触发：后区猴子冲前排 vs 前管壁子互肘！
-                </button>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <button
+                    className="btn btn-sm"
+                    style={{ borderColor: '#f97316', color: '#fed7aa' }}
+                    onClick={() => {
+                      onTriggerMonkeyRaid?.();
+                      setSettingsOpen(false);
+                    }}
+                  >
+                    💢 触发前排互肘
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    style={{ borderColor: '#f43f5e', color: '#fecdd3', fontWeight: 900 }}
+                    onClick={() => {
+                      onTriggerChaosWave?.();
+                      setSettingsOpen(false);
+                    }}
+                  >
+                    💀 一键混沌修罗场
+                  </button>
+                </div>
               </div>
 
               <div className="section-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
