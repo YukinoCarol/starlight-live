@@ -272,6 +272,8 @@ export class LiveStageEngine {
 
     this.playerPos = new THREE.Vector3(0, 1.65, 8.5);
     this.playerBaseY = 1.65;
+    this.enteredAtFrontRail = false;
+    this.entryRailX = 0;
     this.playerYaw = 0;
     this.playerPitch = 0.08;
     this.reverseView = false;
@@ -480,7 +482,7 @@ export class LiveStageEngine {
     this.setGridPosition(1, 0);
   }
 
-  setGridPosition(col, row) {
+  setGridPosition(col, row, isInitialEntry = false) {
     if (!this.venue || !this.area) return;
     const halfW = Math.min(this.venue.floorWidth * 0.36, 9.5);
     const x = (col - 1) * halfW;
@@ -495,6 +497,10 @@ export class LiveStageEngine {
     this.playerBaseY = y;
     this.grippingRail = this.area.isFloor && row === 0;
     this.masai.railGrip = this.area.isFloor && row === 0;
+    if (isInitialEntry) {
+      this.enteredAtFrontRail = Boolean(this.area.isFloor && row === 0);
+      this.entryRailX = x;
+    }
     this.recenterCamera();
   }
 
@@ -1443,7 +1449,13 @@ export class LiveStageEngine {
     // 地面行走时执行实体人群碰撞阻挡（空中起飞/冲浪/跳水/骑马战不阻挡）
     const isAerialSpecial = ['lift', 'cavalry_ride', 'surf', 'dive'].includes(this.specialPose?.type);
     if (this.mode === 'live' && this.area.isFloor && !isAerialSpecial) {
-      const colRes = this.crowdSystem.resolvePlayerCollision(this.playerPos, this.elbowBurstTimer > 0, this.area);
+      const colRes = this.crowdSystem.resolvePlayerCollision(
+        this.playerPos,
+        this.elbowBurstTimer > 0,
+        this.area,
+        this.enteredAtFrontRail,
+        this.entryRailX
+      );
       this.crowdBlocked = colRes.blocked && isMoving && this.elbowBurstTimer <= 0;
     } else {
       this.crowdBlocked = false;
@@ -2003,6 +2015,8 @@ export class LiveStageEngine {
       playerSpecialPose: this.specialPose,
       mode: this.mode,
       playerGrippingRail: this.grippingRail && this.isAtFrontRail(),
+      playerEnteredAtFrontRail: this.enteredAtFrontRail,
+      playerEntryRailX: this.entryRailX,
     });
     if (res && res.isEscorting && res.escortPos) {
       this.isSecurityEscorting = true;

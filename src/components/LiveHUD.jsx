@@ -1854,7 +1854,7 @@ export default function LiveHUD({
 
                 <div>
                   <div style={{ fontSize: 11.5, color: '#fde047', fontWeight: 800, marginBottom: 4 }}>
-                    💢 前管＆壁子态度：{['佛系共享', '常规护栏', '凶狠护杆', '死守开肘'][crowdPrefs.managerAttitude ?? 2]}
+                    💢 前管＆壁子：{['0 佛系(无反应)', '1 常规(无壁子·护杆)', '2 凶狠(5壁子)', '3 死守(10壁子紧贴)'][crowdPrefs.managerAttitude ?? 2]}
                   </div>
                   <div className="pill-row">
                     {[0, 1, 2, 3].map((lv) => (

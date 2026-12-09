@@ -708,8 +708,8 @@ export class CrowdSystem {
   }
 
   _syncEcoVisibility() {
-    // 根据壁子/前管态度与安保力度实时调整场上可见人数
-    const activeKabeko = [0, 4, 7, 10][this.managerAttitude] ?? 7;
+    // 0佛系=0壁子 / 1常规=0壁子 / 2凶狠=5名壁子开始护杆 / 3死守=10名壁子紧贴后排死守最前管理！
+    const activeKabeko = [0, 0, 5, 10][this.managerAttitude] ?? 5;
     this.kabekoList.forEach((k, idx) => {
       k.root.visible = idx < activeKabeko;
     });
@@ -839,10 +839,11 @@ export class CrowdSystem {
   }
 
   // 实体人群碰撞阻挡：正常走位时人群会真实挡路产生阻力；开肘冲刺期间可强行挤开人群！
-  resolvePlayerCollision(playerPos, isElbowBurst = false, area = null) {
+  resolvePlayerCollision(playerPos, isElbowBurst = false, area = null, playerEnteredAtFrontRail = false, playerEntryRailX = 0) {
     if (!this.venue || !area || !area.isFloor) return { blocked: false, hitCount: 0 };
     if (this.crowdMode === 'hardcore_pit') return { blocked: false, hitCount: 0 };
 
+    const onOwnEntryRailSpot = playerEnteredAtFrontRail && Math.abs(playerPos.x - playerEntryRailX) <= 1.45;
     const minDist = isElbowBurst ? 0.44 : 0.66;
     const minDistSq = minDist * minDist;
     const halfW = this.venue.floorWidth * 0.45;
@@ -875,12 +876,12 @@ export class CrowdSystem {
       if (!fan.root.visible || fan.role === 'staff' || fan.role === 'security') continue;
       const isWall = fan.role === 'kabeko';
       const isMgr = fan.role === 'manager' || fan.role === 'frontRail';
-      const firm = isWall ? (this.managerAttitude >= 2 ? 0.92 : 0.84) : isMgr ? 0.86 : 0.74;
+      const firm = isWall ? (this.managerAttitude >= 3 ? 0.94 : 0.88) : isMgr ? 0.86 : 0.74;
       const collided = resolveAgainst(fan, firm);
 
-      // 壁子拦截反推：玩家不开肘硬往最前冲，壁子直接把玩家顶回去并开肘警告！
-      if (collided && isWall && !isElbowBurst && this.managerAttitude >= 1) {
-        playerPos.z += 0.06 * this.managerAttitude;
+      // 壁子拦截反推：仅在 凶狠(2)/死守(3) 且玩家不是原本就站在这个杆位上时，壁子才狠顶并开肘拦截！
+      if (collided && isWall && !isElbowBurst && !onOwnEntryRailSpot && this.managerAttitude >= 2) {
+        playerPos.z += this.managerAttitude >= 3 ? 0.18 : 0.11;
         fan.brawlTimer = Math.max(fan.brawlTimer, 0.95);
         fan.brawlTargetX = playerPos.x;
         fan.brawlTargetZ = playerPos.z;
@@ -888,6 +889,7 @@ export class CrowdSystem {
           this.playerKabekoBlockCooldown = 4.2;
           this.onFrontBrawl?.({
             kind: 'kabeko_block',
+            attitude: this.managerAttitude,
             pos: { x: fan.curX, y: 1.15, z: fan.curZ },
           });
         }
@@ -956,7 +958,20 @@ export class CrowdSystem {
     return shoved;
   }
 
-  update({ dt, elapsed, beatPhase, energy, isOchisabi, sectionId, playerPos, playerSpecialPose, mode, playerGrippingRail = false }) {
+  update({
+    dt,
+    elapsed,
+    beatPhase,
+    energy,
+    isOchisabi,
+    sectionId,
+    playerPos,
+    playerSpecialPose,
+    mode,
+    playerGrippingRail = false,
+    playerEnteredAtFrontRail = false,
+    playerEntryRailX = 0,
+  }) {
     if (!this.venue || !this.legsInst) return { isEscorting: false };
 
     const isChorus = sectionId === 'chorus1' || sectionId === 'final' || sectionId === 'outro';
@@ -1062,10 +1077,21 @@ export class CrowdSystem {
       }
     }
 
-    // ==================== 0.2 玩家去摸最前杆子 → 凶狠前管＆壁子触发打架开肘！ ====================
+    // ==================== 0.2 前管护杆逻辑（4档清晰区分 + 入场就在杆位上免受肘击！） ====================
+    // - 0 佛系：无壁子，前管绝不肘你、无任何敌对反应
+    // - 1 常规：无壁子；如果你跑到其他前管的杆上，前管会肘击你并骂「别碰我的杆！」
+    // - 2 凶狠：开始有 5 名壁子护杆；挤到其他前管杆上会触发前管＆旁边壁子开肘！
+    // - 3 死守：10 名壁子牢牢在后面紧贴一排守护所有最前管理，严防任何越界抢杆！
+    // - 若玩家入场就在杆位上且待在自己入场杆位范围内 (|x - entryRailX| <= 1.45)，前管和壁子不会来肘你！
+    const onOwnEntryRailSpot = playerEnteredAtFrontRail && Math.abs(playerPos.x - playerEntryRailX) <= 1.45;
     const playerTouchingFront = mode === 'live' && playerPos.z <= zMin + 0.92 && (!playerSpecialPose?.type);
-    if (playerTouchingFront && this.managerAttitude >= 2 && this.playerRailBrawlCooldown <= 0 && !this.securityArrest) {
-      // 找到距离玩家最近的前管或壁子
+    if (
+      playerTouchingFront &&
+      !onOwnEntryRailSpot &&
+      this.managerAttitude >= 1 &&
+      this.playerRailBrawlCooldown <= 0 &&
+      !this.securityArrest
+    ) {
       let nearestMgr = null;
       let nearestDist = 999;
       this.frontManagers.forEach((mgr) => {
@@ -1075,27 +1101,30 @@ export class CrowdSystem {
           nearestMgr = mgr;
         }
       });
-      const triggerRadius = this.managerAttitude >= 3 ? 2.45 : 1.75;
-      if (nearestMgr && (nearestDist < triggerRadius || playerGrippingRail)) {
-        this.playerRailBrawlCooldown = this.managerAttitude >= 3 ? 4.8 : 7.5;
+      const triggerRadius = this.managerAttitude >= 3 ? 2.35 : this.managerAttitude === 2 ? 1.75 : 1.38;
+      if (nearestMgr && nearestDist < triggerRadius) {
+        this.playerRailBrawlCooldown = this.managerAttitude >= 3 ? 4.8 : this.managerAttitude === 2 ? 6.5 : 7.5;
         nearestMgr.brawlTimer = 2.0;
         nearestMgr.brawlTargetX = playerPos.x;
         nearestMgr.brawlTargetZ = playerPos.z;
-        // 顺带叫上最近的 2 个壁子一起围上来开肘！
-        const activeKabeko = [0, 4, 7, 10][this.managerAttitude] ?? 7;
-        this.kabekoList.slice(0, activeKabeko).forEach((kb) => {
-          if (Math.hypot(kb.curX - playerPos.x, kb.curZ - playerPos.z) < 2.6) {
-            kb.brawlTimer = 1.9;
-            kb.brawlTargetX = playerPos.x;
-            kb.brawlTargetZ = playerPos.z;
-          }
-        });
+        // 仅 凶狠(2) / 死守(3) 才有壁子联动围上来开肘！常规(1)没有壁子！
+        const activeKabeko = [0, 0, 5, 10][this.managerAttitude] ?? 5;
+        if (activeKabeko > 0) {
+          this.kabekoList.slice(0, activeKabeko).forEach((kb) => {
+            if (Math.hypot(kb.curX - playerPos.x, kb.curZ - playerPos.z) < 2.6) {
+              kb.brawlTimer = 1.9;
+              kb.brawlTargetX = playerPos.x;
+              kb.brawlTargetZ = playerPos.z;
+            }
+          });
+        }
         const pushDirX = playerPos.x >= nearestMgr.curX ? 1 : -1;
         this.onFrontBrawl?.({
           kind: 'manager_rail',
+          attitude: this.managerAttitude,
           pos: { x: (playerPos.x + nearestMgr.curX) * 0.5, y: 1.18, z: playerPos.z },
-          pushX: pushDirX * (this.managerAttitude >= 3 ? 0.55 : 0.35),
-          pushZ: this.managerAttitude >= 3 ? 0.62 : 0.38,
+          pushX: pushDirX * (this.managerAttitude >= 3 ? 0.55 : this.managerAttitude === 2 ? 0.4 : 0.32),
+          pushZ: this.managerAttitude >= 3 ? 0.62 : this.managerAttitude === 2 ? 0.42 : 0.32,
         });
       }
     }
@@ -1530,15 +1559,17 @@ export class CrowdSystem {
           }
         }
       } else if (fan.role === 'kabeko') {
-        // ==================== 【壁子（かべこ）】第 2~3 排护杆人墙小弟！ ====================
-        // 横向卡位阻拦玩家与后区猴子，遇到冲排直接张开双肘狠狠顶撞！
+        // ==================== 【壁子（かべこ）】凶狠(5人) / 死守(10人紧贴前管背后一排死死护杆！) ====================
+        // 死守档位：壁子整体再往前紧贴前管背后 (barrierZ + 0.92 / 1.46) 组成铜墙铁壁！
+        if (this.managerAttitude >= 3) {
+          z = barrierZ + (fan.rank < 5 ? 0.94 : 1.48);
+        }
         const raidNear = this.monkeyRaid && (this.monkeyRaid.phase === 'charge' || this.monkeyRaid.phase === 'clash');
-        const playerNearWall = playerPos.z < fan.baseZ + 1.8 && Math.abs(playerPos.x - fan.baseX) < 1.8;
+        const playerNearWall = !onOwnEntryRailSpot && playerPos.z < z + 1.8 && Math.abs(playerPos.x - fan.baseX) < 1.9;
         if (raidNear) {
-          // 冲向猴子冲击点组成铜墙铁壁！
           x += (this.monkeyRaid.targetX - x) * 0.42;
-          z = barrierZ + 1.08 + (fan.rank % 2) * 0.48;
-          rotY = Math.PI + Math.sin(elapsed * 18 + fan.phase) * 0.25; // 转身面朝后区迎击猴子！
+          z = barrierZ + 1.02 + (fan.rank % 2) * 0.46;
+          rotY = Math.PI + Math.sin(elapsed * 18 + fan.phase) * 0.25;
           const clash = Math.sin(elapsed * 21 + fan.phase);
           y += Math.abs(clash) * 0.14;
           torsoPitch = -0.32;
@@ -1555,9 +1586,9 @@ export class CrowdSystem {
           fan.rightArm.shoulder.rotation.set(1.25 - jab * 0.5, 0, 0.85);
           fan.rightArm.elbow.rotation.set(1.68, 0, 0);
         } else {
-          // 平日卡位防守：微幅横移封堵来路，双肘微张架起“壁”字人墙！
+          // 平日卡位防守：死守档位积极横移卡位守护最前管理（但玩家若入场就在自己杆位上则不骚扰！）
           if (playerNearWall && this.managerAttitude >= 2) {
-            x += (playerPos.x - x) * 0.28;
+            x += (playerPos.x - x) * (this.managerAttitude >= 3 ? 0.36 : 0.22);
           }
           y += jumpBase * (0.4 + this.managerAttitude * 0.22);
           torsoPitch = -0.14;

@@ -307,7 +307,7 @@ export default function LobbyModal({
                 {/* 2. 最前管理 & 壁子态度 */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047' }}>
-                    💢 最前管理＆壁子：{['0 佛系共享', '1 常规护栏', '2 凶狠护杆', '3 死守开肘'][crowdPrefs.managerAttitude ?? 2]}
+                    💢 最前管理＆壁子：{['0 佛系（无反应）', '1 常规（无壁子·护杆）', '2 凶狠（5名壁子）', '3 死守（10壁子紧贴护管）'][crowdPrefs.managerAttitude ?? 2]}
                   </div>
                   <div className="pill-row">
                     {[0, 1, 2, 3].map((lv) => (
@@ -322,7 +322,7 @@ export default function LobbyModal({
                     ))}
                   </div>
                   <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
-                    越凶前管马赛越狂、2~3排「壁子」死堵后方，摸最前杆会触发开肘打架！
+                    入场就在杆位不会被肘；佛系无反应；常规无壁子但摸别人杆会被骂「别碰我的杆！」；凶狠起出现壁子，死守时壁子紧贴后排死守前管！
                   </div>
                 </div>
 

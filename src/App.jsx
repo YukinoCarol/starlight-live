@@ -436,8 +436,12 @@ export default function App() {
     eng.onFrontBrawl = (ev) => {
       if (ev.kind === 'manager_rail') {
         audioEngine.playSfx('elbow_clash');
-        showToast('💢 最前管理暴怒：「别摸我杆子！」前管＆壁子围上来开肘！（按 B / 点开肘反推！）');
-        pushCrowdShout('前排干起来了！！前管护杆开肘了！！💢');
+        if ((ev.attitude ?? 1) <= 1) {
+          showToast('💢 前管肘击了你：「别碰我的杆！」（可按 B / 点开肘反推！）');
+        } else {
+          showToast('💢 前管＆壁子联手开肘：「别碰我的杆！」（快按 B / 点开肘反推！）');
+        }
+        pushCrowdShout('「别碰我的杆！」前管直接开肘了！！💢');
       } else if (ev.kind === 'kabeko_block') {
         audioEngine.playSfx('elbow_clash');
         showToast('🧱 壁子人墙死死顶住了你！按 B / 点「💪 开肘」强行劈开！');
@@ -703,7 +707,7 @@ export default function App() {
       seRemain: 0,
     });
     setActiveResBanner(null);
-    engineRef.current?.setGridPosition(config.gridCol, config.gridRow);
+    engineRef.current?.setGridPosition(config.gridCol, config.gridRow, true);
 
     const se = ENTRANCE_SES.find((x) => x.id === config.seId) || ENTRANCE_SES[0];
     if (se.duration > 0) {
