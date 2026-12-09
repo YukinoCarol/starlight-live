@@ -486,17 +486,38 @@ export class AudioSynthEngine {
       this.triggerKick(now + 0.18, 0.55, bus);
       this.playCrowdCheer(now + 0.15, 1.8, 0.22, bus);
     } else if (type === 'punch') {
-      this.triggerKick(now, 0.54, bus);
-      this._beep(now, 240, 82, 0.11, 'sawtooth', 0.15, bus);
-      this.triggerSnare(now + 0.02, 0.24, bus);
+      // 重拳爆发：极重低频肉体轰鸣 + 锐利空气鞭打 + 清脆打击裂声！
+      this.triggerKick(now, 0.78, bus);
+      this._beep(now, 195, 42, 0.14, 'sawtooth', 0.24, bus);
+      this.triggerSnare(now + 0.015, 0.42, bus);
+      this.triggerHiHat(now, 0.36, 0.08, bus);
+    } else if (type === 'floor_slam') {
+      // 砸地重拳：裂地亚低音轰震 + 地板巨响！
+      this.triggerKick(now, 0.92, bus);
+      this._beep(now, 140, 28, 0.24, 'sawtooth', 0.28, bus);
+      this.triggerSnare(now + 0.01, 0.48, bus);
     } else if (type === 'kick_whoosh') {
-      this.triggerHiHat(now, 0.44, 0.11, bus);
-      this._beep(now, 480, 130, 0.14, 'triangle', 0.16, bus);
-      this.triggerKick(now + 0.05, 0.48, bus);
+      // 360° 旋风高鞭腿：高速破风尖啸 + 滞空抽击爆响！
+      this.triggerHiHat(now, 0.56, 0.16, bus);
+      this._beep(now, 680, 110, 0.16, 'sawtooth', 0.20, bus);
+      this.triggerKick(now + 0.06, 0.72, bus);
+      this.triggerSnare(now + 0.07, 0.36, bus);
+    } else if (type === 'elbow_clash') {
+      // 最前管理 / 壁子 / 猴子互相肘击肉搏碰撞声！
+      this.triggerKick(now, 0.65, bus);
+      this._beep(now, 260, 75, 0.12, 'square', 0.18, bus);
+      this.triggerSnare(now + 0.02, 0.35, bus);
+    } else if (type === 'whistle_eject') {
+      // 黑衣安保刺耳警戒哨声（ピーッ！ピーッ！）+ 抓捕扣押音效！
+      [0, 0.24].forEach((off) => {
+        this._beep(now + off, 2680, 2840, 0.18, 'sine', 0.22, bus);
+        this._beep(now + off, 2715, 2810, 0.18, 'triangle', 0.16, bus);
+      });
+      this.triggerKick(now + 0.08, 0.52, bus);
     } else if (type === 'pit_roar') {
-      this.triggerKick(now, 0.68, bus);
-      this.triggerKick(now + 0.22, 0.60, bus);
-      this.playCrowdCheer(now, 2.4, 0.30, bus);
+      this.triggerKick(now, 0.76, bus);
+      this.triggerKick(now + 0.20, 0.68, bus);
+      this.playCrowdCheer(now, 2.6, 0.34, bus);
     }
   }
 

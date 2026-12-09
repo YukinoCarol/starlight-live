@@ -69,13 +69,17 @@ export class MasaiPhysicsEngine {
     this.handMode = 'point'; // G (toggle): 'point' 指差し | 'wave' 手振り
     this.sulking = false; // Z (toggle): 拗ねる
 
-    // 左右手 100% 独立状态（互不冲突！）
-    this.leftHandHold = false; // F (hold): 指差し / 手振り / ガッツ
-    this.rightHandHold = false; // J (hold): 指差し / 手振り / ガッツ
+    // 左右手 100% 独立状态（互不冲突！支持手机端「轻点干脆指差し + 上滑单次流畅振り上げ不锁定」！）
+    this.leftHandHold = false; // F (hold): 指差し / 手振り
+    this.rightHandHold = false; // J (hold): 指差し / 手振り
+    this.leftPointPulse = 0; // 手机轻点短按最小指差し保持时间（确保完整戳出绝不半途缩回）
+    this.rightPointPulse = 0;
     this.leftRaiseHold = false; // R (hold): 左手振り上げ
     this.rightRaiseHold = false; // U (hold): 右手振り上げ
-    this.leftRaiseToggle = false; // 左手按钮上滑锁定振り上げ
-    this.rightRaiseToggle = false; // 右手按钮上滑锁定振り上げ
+    this.leftRaiseToggle = false;
+    this.rightRaiseToggle = false;
+    this.leftRaisePulse = 0; // 手机上滑一键单次举臂振り上げ（不锁定！自然回落可无缝连招）
+    this.rightRaisePulse = 0;
 
     // 回调
     this.onJumpLaunch = null;
@@ -90,11 +94,51 @@ export class MasaiPhysicsEngine {
   }
 
   get isLeftRaised() {
-    return this.leftRaiseHold || this.leftRaiseToggle;
+    return this.leftRaiseHold || this.leftRaiseToggle || this.leftRaisePulse > 0;
   }
 
   get isRightRaised() {
-    return this.rightRaiseHold || this.rightRaiseToggle;
+    return this.rightRaiseHold || this.rightRaiseToggle || this.rightRaisePulse > 0;
+  }
+
+  get isLeftPointing() {
+    return this.leftHandHold || this.leftPointPulse > 0;
+  }
+
+  get isRightPointing() {
+    return this.rightHandHold || this.rightPointPulse > 0;
+  }
+
+  // 手机/触屏轻点一次：干净利落完整戳出指差し（无需死按，连点无缝刷新！）
+  tapLeftHand(dur = 0.34) {
+    if (this.flippedOverFence || this.sulking) return;
+    this.leftRaiseToggle = false;
+    this.leftRaisePulse = 0;
+    this.leftPointPulse = dur;
+  }
+
+  tapRightHand(dur = 0.34) {
+    if (this.flippedOverFence || this.sulking) return;
+    this.rightRaiseToggle = false;
+    this.rightRaisePulse = 0;
+    this.rightPointPulse = dur;
+  }
+
+  // 手机/触屏往上滑一下：立刻流畅触发单次高举振り上げ（不锁定，自然回落，随时可连指出或再上滑！）
+  triggerLeftRaise(dur = 0.52) {
+    if (this.flippedOverFence || this.sulking) return;
+    this.leftHandHold = false;
+    this.leftPointPulse = 0;
+    this.leftRaiseToggle = false;
+    this.leftRaisePulse = dur;
+  }
+
+  triggerRightRaise(dur = 0.52) {
+    if (this.flippedOverFence || this.sulking) return;
+    this.rightHandHold = false;
+    this.rightPointPulse = 0;
+    this.rightRaiseToggle = false;
+    this.rightRaisePulse = dur;
   }
 
   getUiSnapshot() {
@@ -115,8 +159,8 @@ export class MasaiPhysicsEngine {
       armsUp: this.armsUp,
       handMode: this.handMode,
       sulking: this.sulking,
-      leftHandHold: this.leftHandHold,
-      rightHandHold: this.rightHandHold,
+      leftHandHold: this.isLeftPointing,
+      rightHandHold: this.isRightPointing,
       leftArmRaised: this.isLeftRaised,
       rightArmRaised: this.isRightRaised,
       lastHeightCm: this.lastHeightCm,
@@ -211,10 +255,14 @@ export class MasaiPhysicsEngine {
       this.holdingJump = false;
       this.leftHandHold = false;
       this.rightHandHold = false;
+      this.leftPointPulse = 0;
+      this.rightPointPulse = 0;
       this.leftRaiseHold = false;
       this.rightRaiseHold = false;
       this.leftRaiseToggle = false;
       this.rightRaiseToggle = false;
+      this.leftRaisePulse = 0;
+      this.rightRaisePulse = 0;
       this.onFenceFlip?.();
     } else if (val >= 0.64) {
       // 高难度精准区间 (64% ~ 80%，约 155ms 判定窗口) -> 触发「撑杆倒立保持 3.2 秒」！
@@ -303,10 +351,14 @@ export class MasaiPhysicsEngine {
       this.railKick = false;
       this.leftHandHold = false;
       this.rightHandHold = false;
+      this.leftPointPulse = 0;
+      this.rightPointPulse = 0;
       this.leftRaiseHold = false;
       this.rightRaiseHold = false;
       this.leftRaiseToggle = false;
       this.rightRaiseToggle = false;
+      this.leftRaisePulse = 0;
+      this.rightRaisePulse = 0;
     }
     return this.sulking;
   }
@@ -363,6 +415,10 @@ export class MasaiPhysicsEngine {
       this.chainDecayTimer -= dt;
       if (this.chainDecayTimer <= 0) this.masaiChain = 0;
     }
+    if (this.leftPointPulse > 0) this.leftPointPulse = Math.max(0, this.leftPointPulse - dt);
+    if (this.rightPointPulse > 0) this.rightPointPulse = Math.max(0, this.rightPointPulse - dt);
+    if (this.leftRaisePulse > 0) this.leftRaisePulse = Math.max(0, this.leftRaisePulse - dt);
+    if (this.rightRaisePulse > 0) this.rightRaisePulse = Math.max(0, this.rightRaisePulse - dt);
 
     // 柵離し时平滑后退半步 (+0.42m)，柵持ち时贴紧栏杆 (0m)
     const targetStepBack = isAtFrontRail && !this.railGrip && !this.flippedOverFence ? 0.42 : 0;

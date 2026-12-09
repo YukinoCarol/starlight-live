@@ -60,7 +60,7 @@ export class MasaiArmSolver {
   _evaluateHandMode(side, masai, masaiState) {
     const isLeft = side < 0;
     const raised = isLeft ? masai.isLeftRaised : masai.isRightRaised;
-    const held = isLeft ? masai.leftHandHold : masai.rightHandHold;
+    const held = isLeft ? masai.isLeftPointing : masai.isRightPointing;
 
     if (masai.sulking) return 'sulk';
     if (masaiState.handstandProgress > 0.05) return 'handstand';
@@ -177,26 +177,27 @@ export class MasaiArmSolver {
       };
       lambda = 20;
     } else if (mode === 'raise') {
-      // 【振り上げ (R / U)】：单手笔直高举过头顶（竖直冲天，不随 G 变手振り，落地/腾空全程直举！）
+      // 【振り上げ (R / U / 手机上滑)】：爆发极速单手笔直高举冲天（不锁定，自然回落可无缝衔接下一次指出或举臂！）
       isOpenPalm = true;
+      const whip = snapPulse * 0.12;
       avTarget = {
-        sx: 3.04, // 几乎笔直 174° 冲天！
+        sx: 3.04 + whip, // 几乎笔直 174° 冲天！
         sy: 0,
         sz: side * 0.10,
-        ex: 0.06,
+        ex: 0.05,
       };
       // FPP：手臂高举掠过画面上方边缘（1:1 复刻 letsmasai）
       fpTarget = {
         x: side * 0.24,
-        y: 0.24,
+        y: 0.26 + whip * 0.35,
         z: -0.42,
-        rx: 1.05,
+        rx: 1.08 + whip * 0.4,
         ry: 0,
         rz: -side * 0.05,
         wrx: 0,
         wrz: 0,
       };
-      lambda = 20;
+      lambda = 32;
     } else if (mode === 'armsUpV') {
       // 【腕上げ (Y)】：1:1 复刻标志性双臂 V 字门柱高举！（上臂外展 ~45° + 肘部微内扣 ~125°！）
       isOpenPalm = true;

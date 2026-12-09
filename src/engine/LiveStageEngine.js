@@ -181,6 +181,14 @@ export class LiveStageEngine {
     this.confettiMesh = null;
     this.confettiData = [];
     this.heartParticles = [];
+    this.shockwaves = [];
+    this.impactShakeTimer = 0;
+    this.impactShakeAmp = 0;
+    this.lastHcImpactMs = 0;
+    this.isSecurityEscorting = false;
+    this.onHardcoreImpact = null;
+    this.onSecurityEvent = null;
+    this.onFrontBrawl = null;
     this.heartTex = createHeartSpriteTexture();
     this.stageScreen = createStageScreenCanvas();
     this.mainScreenMesh = null;
@@ -189,6 +197,36 @@ export class LiveStageEngine {
 
     // Phase 2 高精度多部位观众海 + 1:1 letsmasai 马赛物理与独立双臂 IK 解算器
     this.crowdSystem = new CrowdSystem(this.crowdGroup);
+    this.crowdSystem.onCrowdClashPos = (pos, col) => {
+      this.spawnShockwave(pos, col || '#f97316', 1.45);
+    };
+    this.crowdSystem.onSecurityEvent = (ev) => {
+      if (ev.type === 'grab') {
+        this.specialPose = { type: null, timer: 0 };
+        this.masai.cancelJumpPress();
+        this.sustainedMotion = null;
+        this.triggerImpactShake(0.16, 0.35);
+      }
+      this.onSecurityEvent?.(ev);
+    };
+    this.crowdSystem.onFrontBrawl = (ev) => {
+      if (ev.pos) {
+        this.spawnShockwave(ev.pos, ev.kind === 'manager_rail' ? '#facc15' : '#f97316', 1.75);
+      }
+      if (ev.kind === 'manager_rail' || ev.kind === 'kabeko_block') {
+        this.triggerImpactShake(0.15, 0.28);
+        if (ev.pushX || ev.pushZ) {
+          this.playerPos.x += ev.pushX || 0;
+          this.playerPos.z += ev.pushZ || 0;
+          if (this.venue && this.area) {
+            const halfW = this.venue.floorWidth * 0.44;
+            this.playerPos.x = Math.max(-halfW, Math.min(halfW, this.playerPos.x));
+            this.playerPos.z = Math.max(this.area.zRange[0], Math.min(this.area.zRange[1], this.playerPos.z));
+          }
+        }
+      }
+      this.onFrontBrawl?.(ev);
+    };
     this.masai = new MasaiPhysicsEngine();
     this.masaiArmSolver = new MasaiArmSolver();
     this.frontBarrierGroup = null;
@@ -505,6 +543,37 @@ export class LiveStageEngine {
 
   setCrowdSettings(opts) {
     this.crowdSystem.setSettings(opts);
+  }
+
+  triggerSecurityArrest(reason) {
+    return this.crowdSystem.triggerSecurityArrest(reason, this.playerPos);
+  }
+
+  triggerMonkeyRaid() {
+    return this.crowdSystem.triggerMonkeyRaid();
+  }
+
+  triggerImpactShake(amp = 0.12, dur = 0.2) {
+    this.impactShakeAmp = Math.max(this.impactShakeAmp, amp);
+    this.impactShakeTimer = Math.max(this.impactShakeTimer, dur);
+  }
+
+  spawnShockwave(pos, colorHex = '#f43f5e', maxRadius = 2.2) {
+    if (!pos || !this.fxGroup) return;
+    const geo = new THREE.RingGeometry(0.18, 0.34, 28);
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(geo, mat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(pos.x, Math.max(0.06, pos.y || 0.08), pos.z);
+    this.fxGroup.add(ring);
+    this.shockwaves.push({ mesh: ring, age: 0, dur: 0.36, maxScale: maxRadius / 0.34 });
   }
 
   setCrowdEventCallback(fn) {
@@ -1291,7 +1360,12 @@ export class LiveStageEngine {
       return;
     }
 
-    // 摇杆 / WASD 水平移动 + 开肘突进爆发 + 真实人群碰撞阻挡！
+    // 摇杆 / WASD 水平移动 + 开肘突进爆发 + 真实人群碰撞阻挡（被黑衣安保架离期间锁定移动！）
+    if (this.impactShakeTimer > 0) {
+      this.impactShakeTimer = Math.max(0, this.impactShakeTimer - dt);
+      if (this.impactShakeTimer <= 0) this.impactShakeAmp = 0;
+    }
+
     if (this.elbowBurstTimer > 0) {
       this.elbowBurstTimer = Math.max(0, this.elbowBurstTimer - dt);
       // 开肘瞬间顺着面朝方向向前强力挤进一小段
@@ -1299,7 +1373,7 @@ export class LiveStageEngine {
     }
 
     const speed = this.elbowBurstTimer > 0 ? 6.4 : 5.2;
-    const isMoving = Math.abs(this.moveInput.x) > 0.01 || Math.abs(this.moveInput.y) > 0.01;
+    const isMoving = !this.isSecurityEscorting && (Math.abs(this.moveInput.x) > 0.01 || Math.abs(this.moveInput.y) > 0.01);
     if (isMoving) {
       const forward = new THREE.Vector3(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
       const right = new THREE.Vector3(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
@@ -1513,7 +1587,7 @@ export class LiveStageEngine {
     }
     this._syncPlayerVisuals();
 
-    // 2.5 日式ハーコーピット (Hardcore Mosh Pit) 完整拳脚姿态计算
+    // 2.5 日式ハーコーピット (Hardcore Mosh Pit) 完整拳脚姿态 + 打击震屏 + 冲击波脉冲！
     const isHardcoreMove = HARDCORE_MOVE_IDS.has(act);
     const hardcorePose = isHardcoreMove
       ? evaluateHardcorePose(act, this.actionState.timer, this.actionState.duration, 0)
@@ -1521,6 +1595,22 @@ export class LiveStageEngine {
 
     if (hardcorePose) {
       applyHardcoreToFirstPerson(this.fpRig, hardcorePose, dt);
+      if (hardcorePose.camShake > 0.25) {
+        this.triggerImpactShake(hardcorePose.camShake * 0.14, 0.14);
+      }
+      if (hardcorePose.impactPulse && performance.now() - this.lastHcImpactMs > 175) {
+        this.lastHcImpactMs = performance.now();
+        this.spawnShockwave(
+          {
+            x: this.playerPos.x + hardcorePose.offsetX,
+            y: this.area.elevation + (hardcorePose.impactY || 0.08),
+            z: this.playerPos.z + hardcorePose.offsetZ,
+          },
+          hardcorePose.trailColor || '#f43f5e',
+          act === 'hc_floorpunch' ? 2.85 : act === 'hc_spinkick' ? 2.5 : 1.95
+        );
+        this.onHardcoreImpact?.(act);
+      }
     }
 
     // 3. 同步 3D 玩家化身位置与双腿动力学（含日式ハーコー拳脚 + 无缝起飞/横躺滚海/飞跃扑跳！）
@@ -1661,9 +1751,14 @@ export class LiveStageEngine {
     const hcEyeZ = hardcorePose ? hardcorePose.offsetZ * 0.55 : 0;
     const hcPitch = hardcorePose ? hardcorePose.fpPitch : 0;
     const hcRoll = hardcorePose ? hardcorePose.fpRoll : 0;
+    const shakeMag = this.impactShakeTimer > 0 ? this.impactShakeAmp * this.cameraShakeScale : 0;
+    const shakeX = shakeMag > 0 ? Math.sin(elapsed * 68) * shakeMag : 0;
+    const shakeY = shakeMag > 0 ? Math.cos(elapsed * 54) * shakeMag * 0.85 : 0;
+    const escortStruggleRoll = this.isSecurityEscorting ? Math.sin(elapsed * 16) * 0.14 : 0;
+
     const eyePos = new THREE.Vector3(
-      this.playerPos.x + choreo.camOffset.x + masaiState.rattleShake * 1.15 + hcEyeX,
-      this.playerBaseY + this.userHeightOffset + this.cameraCrouchOffset + totalJumpY + masaiState.squatDrop + specialY + choreo.camOffset.y + hcEyeY,
+      this.playerPos.x + choreo.camOffset.x + masaiState.rattleShake * 1.15 + hcEyeX + shakeX,
+      this.playerBaseY + this.userHeightOffset + this.cameraCrouchOffset + totalJumpY + masaiState.squatDrop + specialY + choreo.camOffset.y + hcEyeY + shakeY,
       this.playerPos.z + masaiState.offRailStepZ + masaiState.flipZOffset + hcEyeZ
     );
 
@@ -1693,7 +1788,7 @@ export class LiveStageEngine {
       this.camera.rotation.set(
         this.playerPitch + choreo.camOffset.pitch + shodoPitch + apexPitch + kickPitch + hcPitch,
         yaw,
-        roll + choreo.camOffset.roll + masaiState.rattleShake * 0.6 + shoulderRoll + hcRoll + hsRoll
+        roll + choreo.camOffset.roll + masaiState.rattleShake * 0.6 + shoulderRoll + hcRoll + hsRoll + escortStruggleRoll
       );
     } else if (this.cameraMode === 'tp') {
       desiredPos.set(this.playerPos.x + Math.sin(this.playerYaw) * 2.5, this.area.elevation + 2.25 + totalJumpY * 0.35, this.playerPos.z + Math.cos(this.playerYaw) * 2.5);
@@ -1753,30 +1848,64 @@ export class LiveStageEngine {
       }
     }
 
-    // 更新世界矩阵并采样实时荧光棒 3D 光轨残影（第一人称 AND 第三人称/舞台侧拍/自推视角全机位同步绽放光轨！）
+    // 更新世界矩阵并采样实时 3D 光轨残影（含宅艺荧光棒光轨 + 日式ハーコー炽红/熔金拳风与回旋踢腿风速度光带！）
     this.camera.updateMatrixWorld(true);
     if (this.playerAvatar) this.playerAvatar.root.updateMatrixWorld(true);
-    const trailCol = this.uoFlashTimer > 0 ? new THREE.Color('#ff7b00') : this.penlightColor;
+    const trailCol = hardcorePose
+      ? new THREE.Color(hardcorePose.trailColor || '#f43f5e')
+      : this.uoFlashTimer > 0
+      ? new THREE.Color('#ff7b00')
+      : this.penlightColor;
     const isFpCam = this.cameraMode === 'fp';
     const srcLeft = isFpCam ? this.fpRig.left.penlight : this.playerAvatar?.leftArm?.penlight;
     const srcRight = isFpCam ? this.fpRig.right.penlight : this.playerAvatar?.rightArm?.penlight;
-    const showLTrail = Boolean(choreo.trailActive && srcLeft?.group?.visible);
-    const showRTrail = Boolean(choreo.trailActive && srcRight?.group?.visible);
 
-    if (showLTrail) {
-      srcLeft.tipTop.getWorldPosition(this._tmpTop);
-      srcLeft.tipBot.getWorldPosition(this._tmpBot);
-      this.leftTrail.update(this._tmpTop, this._tmpBot, trailCol, true, choreo.trailIntensity);
-    } else {
-      this.leftTrail.reset();
-    }
+    if (hardcorePose && (hardcorePose.trailIntensity || 0) > 0.15) {
+      const av = this.playerAvatar;
+      if (hardcorePose.trailMode === 'right_foot' && av && !isFpCam) {
+        // 360° 旋风高鞭腿：沿右脚球鞋绘制超大弧形撕裂踢风残影！
+        this.leftTrail.reset();
+        this._tmpTop.set(0, -0.45, -0.05).applyMatrix4(av.rightLeg.knee.matrixWorld);
+        this._tmpBot.set(0, -0.14, 0.02).applyMatrix4(av.rightLeg.knee.matrixWorld);
+        this.rightTrail.update(this._tmpTop, this._tmpBot, trailCol, true, hardcorePose.trailIntensity);
+      } else if (!isFpCam && av) {
+        // 第三人称/舞台侧拍/自推视角：双拳自带炽热拳风速度带！
+        this._tmpTop.set(0, -0.29, 0).applyMatrix4(av.leftArm.elbow.matrixWorld);
+        this._tmpBot.set(0, -0.05, 0).applyMatrix4(av.leftArm.elbow.matrixWorld);
+        this.leftTrail.update(this._tmpTop, this._tmpBot, trailCol, true, hardcorePose.trailIntensity);
 
-    if (showRTrail) {
-      srcRight.tipTop.getWorldPosition(this._tmpTop);
-      srcRight.tipBot.getWorldPosition(this._tmpBot);
-      this.rightTrail.update(this._tmpTop, this._tmpBot, trailCol, true, choreo.trailIntensity);
+        this._tmpTop.set(0, -0.29, 0).applyMatrix4(av.rightArm.elbow.matrixWorld);
+        this._tmpBot.set(0, -0.05, 0).applyMatrix4(av.rightArm.elbow.matrixWorld);
+        this.rightTrail.update(this._tmpTop, this._tmpBot, trailCol, true, hardcorePose.trailIntensity);
+      } else {
+        // 第一人称：跟随双拳打出高速拳风掠影！
+        this._tmpTop.set(0, 0.08, -0.06).applyMatrix4(this.fpRig.left.group.matrixWorld);
+        this._tmpBot.set(0, -0.08, 0.06).applyMatrix4(this.fpRig.left.group.matrixWorld);
+        this.leftTrail.update(this._tmpTop, this._tmpBot, trailCol, true, hardcorePose.trailIntensity * 0.85);
+
+        this._tmpTop.set(0, 0.08, -0.06).applyMatrix4(this.fpRig.right.group.matrixWorld);
+        this._tmpBot.set(0, -0.08, 0.06).applyMatrix4(this.fpRig.right.group.matrixWorld);
+        this.rightTrail.update(this._tmpTop, this._tmpBot, trailCol, true, hardcorePose.trailIntensity * 0.85);
+      }
     } else {
-      this.rightTrail.reset();
+      const showLTrail = Boolean(choreo.trailActive && srcLeft?.group?.visible);
+      const showRTrail = Boolean(choreo.trailActive && srcRight?.group?.visible);
+
+      if (showLTrail) {
+        srcLeft.tipTop.getWorldPosition(this._tmpTop);
+        srcLeft.tipBot.getWorldPosition(this._tmpBot);
+        this.leftTrail.update(this._tmpTop, this._tmpBot, trailCol, true, choreo.trailIntensity);
+      } else {
+        this.leftTrail.reset();
+      }
+
+      if (showRTrail) {
+        srcRight.tipTop.getWorldPosition(this._tmpTop);
+        srcRight.tipBot.getWorldPosition(this._tmpBot);
+        this.rightTrail.update(this._tmpTop, this._tmpBot, trailCol, true, choreo.trailIntensity);
+      } else {
+        this.rightTrail.reset();
+      }
     }
   }
 
@@ -1810,7 +1939,7 @@ export class LiveStageEngine {
   }
 
   _updateCrowd(dt, elapsed, beatPhase, energy, isOchisabi, sectionId) {
-    this.crowdSystem.update({
+    const res = this.crowdSystem.update({
       dt,
       elapsed,
       beatPhase,
@@ -1820,7 +1949,15 @@ export class LiveStageEngine {
       playerPos: this.playerPos,
       playerSpecialPose: this.specialPose,
       mode: this.mode,
+      playerGrippingRail: this.grippingRail && this.isAtFrontRail(),
     });
+    if (res && res.isEscorting && res.escortPos) {
+      this.isSecurityEscorting = true;
+      this.playerPos.x = res.escortPos.x;
+      this.playerPos.z = res.escortPos.z;
+    } else {
+      this.isSecurityEscorting = false;
+    }
   }
 
   _updateEffects(dt, elapsed, energy, beatPhase, isOchisabi) {
@@ -1880,6 +2017,22 @@ export class LiveStageEngine {
         this.fxGroup.remove(h.sprite);
         h.sprite.material.dispose();
         this.heartParticles.splice(i, 1);
+      }
+    }
+
+    // 3D 冲击波扩散环（ハーコー重拳砸地 / 回旋踢 / 前管＆猴子互相肘击碰撞火花！）
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.age += dt;
+      const p = Math.min(1, sw.age / sw.dur);
+      const s = 1 + (sw.maxScale - 1) * (1 - Math.pow(1 - p, 2.5));
+      sw.mesh.scale.set(s, s, 1);
+      sw.mesh.material.opacity = Math.max(0, (1 - p) * 0.88);
+      if (sw.age >= sw.dur) {
+        this.fxGroup.remove(sw.mesh);
+        sw.mesh.geometry.dispose();
+        sw.mesh.material.dispose();
+        this.shockwaves.splice(i, 1);
       }
     }
   }

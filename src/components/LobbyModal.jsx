@@ -54,6 +54,8 @@ export default function LobbyModal({
   onSelectSavedExternalVideo,
   onDeleteSavedExternalVideo,
   onClearExternalVideo,
+  crowdPrefs,
+  onUpdateCrowdPrefs,
   lastSummary,
 }) {
   const [groupFilter, setGroupFilter] = useState('all');
@@ -209,29 +211,144 @@ export default function LobbyModal({
 
         {/* 主配置内容滚动区 */}
         <div className="lobby-body">
-          {/* 01 模式预设 */}
+          {/* 01 模式预设 & 客制化观众应援疯狂力度（安保 / 前管壁子 / 后区猴子） */}
           <div className="section-card">
             <div className="section-head">
               <div>
-                <span className="section-num">01 / LIVE MODE</span>
-                <span className="section-title">演出模式</span>
+                <span className="section-num">01 / LIVE MODE & CROWD ECOLOGY</span>
+                <span className="section-title">演出规制与观众生态客制化</span>
               </div>
-              <span style={{ fontSize: 12, color: '#94a3b8' }}>背后 3D 舞台会随下方配置实时刷新</span>
+              <div className="pill-row">
+                <button
+                  className={`btn btn-sm ${config.unrestricted ? 'btn-active' : ''}`}
+                  style={{ borderColor: config.unrestricted ? '#4ade80' : undefined }}
+                  onClick={() => setConfig((prev) => ({ ...prev, unrestricted: true }))}
+                >
+                  無規制 LIVE
+                </button>
+                <button
+                  className={`btn btn-sm ${!config.unrestricted ? 'btn-active' : ''}`}
+                  style={{ borderColor: !config.unrestricted ? '#38bdf8' : undefined }}
+                  onClick={() => setConfig((prev) => ({ ...prev, unrestricted: false }))}
+                >
+                  規制 LIVE（起飞冲浪会被黑衣安保抓捕！）
+                </button>
+              </div>
             </div>
-            <div className="pill-row">
+            <div className="pill-row" style={{ marginBottom: 12 }}>
               <button
-                className={`btn ${config.livePreset === 'free' ? 'btn-active' : ''}`}
+                className={`btn btn-sm ${config.livePreset === 'free' ? 'btn-active' : ''}`}
                 onClick={() => applyPreset('free')}
               >
-                <Sparkles size={15} /> 自由定制场（自选场馆/歌单/本地音视频）
+                <Sparkles size={14} /> 自由定制场
               </button>
               <button
-                className={`btn ${config.livePreset === 'hype' ? 'btn-active' : ''}`}
+                className={`btn btn-sm ${config.livePreset === 'hype' ? 'btn-active' : ''}`}
                 onClick={() => applyPreset('hype')}
               >
-                <Flame size={15} /> 满员无限制拼盘专场（一键高燃预设）
+                <Flame size={14} /> 满员无限制拼盘
+              </button>
+              <button
+                className="btn btn-sm"
+                style={{ borderColor: '#38bdf8', color: '#bae6fd' }}
+                onClick={() => {
+                  setConfig((prev) => ({ ...prev, unrestricted: false }));
+                  onUpdateCrowdPrefs?.({ securityLevel: 3, managerAttitude: 2, monkeyCraziness: 2 });
+                }}
+              >
+                🚨 严管规制体验（黑衣安保秒抓）
+              </button>
+              <button
+                className="btn btn-sm"
+                style={{ borderColor: '#f97316', color: '#fed7aa' }}
+                onClick={() => {
+                  setConfig((prev) => ({ ...prev, unrestricted: true }));
+                  onUpdateCrowdPrefs?.({ securityLevel: 0, managerAttitude: 3, monkeyCraziness: 3 });
+                }}
+              >
+                💀 地狱修罗场（前管壁子 vs 暴走猴子）
               </button>
             </div>
+
+            {crowdPrefs && (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                  gap: 10,
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  background: 'rgba(10, 11, 26, 0.72)',
+                  border: '1px solid rgba(168, 85, 247, 0.3)',
+                }}
+              >
+                {/* 1. 场内规制安保力度 */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: '#fca5a5' }}>
+                    🛡 安保规制力度：{['0 放任不管', '1 温和劝阻', '2 严管抓捕', '3 铁腕清场'][crowdPrefs.securityLevel ?? 2]}
+                  </div>
+                  <div className="pill-row">
+                    {[0, 1, 2, 3].map((lv) => (
+                      <button
+                        key={lv}
+                        className={`btn btn-sm ${(crowdPrefs.securityLevel ?? 2) === lv ? 'btn-active' : ''}`}
+                        style={{ padding: '3px 8px', fontSize: 11 }}
+                        onClick={() => onUpdateCrowdPrefs?.({ securityLevel: lv })}
+                      >
+                        {['放任', '温和', '严管', '铁腕'][lv]}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
+                    规制场起飞/冲浪/开圈，黑衣大檐帽 SECURITY 将冲来架你出场！
+                  </div>
+                </div>
+
+                {/* 2. 最前管理 & 壁子态度 */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047' }}>
+                    💢 最前管理＆壁子：{['0 佛系共享', '1 常规护栏', '2 凶狠护杆', '3 死守开肘'][crowdPrefs.managerAttitude ?? 2]}
+                  </div>
+                  <div className="pill-row">
+                    {[0, 1, 2, 3].map((lv) => (
+                      <button
+                        key={lv}
+                        className={`btn btn-sm ${(crowdPrefs.managerAttitude ?? 2) === lv ? 'btn-active' : ''}`}
+                        style={{ padding: '3px 8px', fontSize: 11 }}
+                        onClick={() => onUpdateCrowdPrefs?.({ managerAttitude: lv })}
+                      >
+                        {['佛系', '常规', '凶狠', '死守'][lv]}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
+                    越凶前管马赛越狂、2~3排「壁子」死堵后方，摸最前杆会触发开肘打架！
+                  </div>
+                </div>
+
+                {/* 3. 后区猴子疯狂程度 */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: '#fdba74' }}>
+                    🐒 后区猴子疯狂度：{['0 乖巧打Call', '1 活跃应援', '2 暴走厄介', '3 地狱无规'][crowdPrefs.monkeyCraziness ?? 2]}
+                  </div>
+                  <div className="pill-row">
+                    {[0, 1, 2, 3].map((lv) => (
+                      <button
+                        key={lv}
+                        className={`btn btn-sm ${(crowdPrefs.monkeyCraziness ?? 2) === lv ? 'btn-active' : ''}`}
+                        style={{ padding: '3px 8px', fontSize: 11 }}
+                        onClick={() => onUpdateCrowdPrefs?.({ monkeyCraziness: lv })}
+                      >
+                        {['乖巧', '活跃', '暴走', '地狱'][lv]}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
+                    越高起飞/冲浪/压缩/开圈越密，猴子还会主动冲前排与前管互相肘击！
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 02 场馆与观演区域 */}

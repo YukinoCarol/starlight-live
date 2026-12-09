@@ -95,9 +95,12 @@ export default function LiveHUD({
   effectIntensity,
   onChangeEffectIntensity,
   onChangeArea,
-  // Phase 2 & 3 细粒度人群与操作设置
+  // Phase 2 & 3 细粒度人群与操作设置（安保 / 前管壁子 / 后区猴子）
   crowdPrefs,
   onUpdateCrowdPrefs,
+  onToggleUnrestricted,
+  securityBanner,
+  onTriggerMonkeyRaid,
   controlPrefs,
   onUpdateControlPrefs,
   // 手机直拍模式
@@ -1016,7 +1019,7 @@ export default function LiveHUD({
               </div>
 
               {/* 饭撒爆发横幅 + 限时 QTE 反应按钮 */}
-              {activeResBanner && (
+              {activeResBanner && !securityBanner && (
                 <div className="res-banner">
                   <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, opacity: 0.92 }}>
                     ★ OSHI FAN-SERVICE · 爆饭撒时刻 ★
@@ -1041,6 +1044,22 @@ export default function LiveHUD({
                       ✓ 饭撒回应成功！周围厄介全部转头看你沸腾！
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* 黑衣大檐帽 SECURITY 规制抓捕 / 架出场红蓝警示横幅！ */}
+              {securityBanner && (
+                <div className="security-alert-banner">
+                  <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 2, color: '#fca5a5' }}>
+                    🚨 SECURITY ENFORCEMENT · 规制场安保出动 🚨
+                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 900, marginTop: 4, color: '#ffffff' }}>
+                    {securityBanner.phase === 'chase'
+                      ? `⚠ 违规行为：${securityBanner.reason}！黑衣安保正在全速抓捕！`
+                      : securityBanner.phase === 'grab'
+                      ? `🛡 已被黑衣大檐帽安保架住双臂！正在规制拖离内场...`
+                      : `🚫 规制出场！（扣 600 分 · 已由黑衣安保架回后区罚站）`}
+                  </div>
                 </div>
               )}
 
@@ -1137,8 +1156,8 @@ export default function LiveHUD({
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 5 }}>
                           {cat.items.map((item) => {
                             const lockedFloor = item.requiresFloor && !area.isFloor;
-                            const lockedRule = item.requiresUnrestricted && !config.unrestricted;
-                            const locked = lockedFloor || lockedRule;
+                            const isBannedRegulated = item.requiresUnrestricted && !config.unrestricted;
+                            const locked = lockedFloor;
                             const isSustainedActive = item.sustain && sustainedMotion === item.id;
                             return (
                               <button
@@ -1148,7 +1167,7 @@ export default function LiveHUD({
                                 style={{
                                   justifyContent: 'space-between',
                                   padding: '6px 8px',
-                                  borderColor: isSustainedActive ? '#4ade80' : undefined,
+                                  borderColor: isSustainedActive ? '#4ade80' : isBannedRegulated ? 'rgba(239, 68, 68, 0.65)' : undefined,
                                   background: isSustainedActive ? 'rgba(34, 197, 94, 0.22)' : undefined,
                                 }}
                                 onClick={() => {
@@ -1158,8 +1177,8 @@ export default function LiveHUD({
                                 title={
                                   lockedFloor
                                     ? '看台坐席禁止内场地面动作'
-                                    : lockedRule
-                                    ? '当前为规制场，需无限制场解锁'
+                                    : isBannedRegulated
+                                    ? `${item.label}（规制场违规动作！强行触发将被黑衣安保抓捕架出场！）`
                                     : item.sustain
                                     ? `${item.label}（点击持续保持，再次点击取消）`
                                     : `${item.label} (${item.sub})`
@@ -1167,14 +1186,16 @@ export default function LiveHUD({
                               >
                                 <span style={{ textAlign: 'left', minWidth: 0 }}>
                                   <div style={{ fontWeight: 800, fontSize: 11.5 }}>{item.label}</div>
-                                  <div style={{ fontSize: 9.5, color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                    {item.sub}
+                                  <div style={{ fontSize: 9.5, color: isBannedRegulated ? '#fca5a5' : '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    {isBannedRegulated ? '⚠ 规制违规(安保抓捕)' : item.sub}
                                   </div>
                                 </span>
                                 {locked ? (
                                   <Lock size={11} />
                                 ) : isSustainedActive ? (
                                   <span style={{ fontSize: 9.5, fontWeight: 900, color: '#4ade80', whiteSpace: 'nowrap' }}>保持中</span>
+                                ) : isBannedRegulated ? (
+                                  <span style={{ fontSize: 9.5, fontWeight: 900, color: '#f87171', whiteSpace: 'nowrap' }}>🛡违规</span>
                                 ) : (
                                   <span style={{ fontSize: 10, color: '#facc15' }}>+{item.points}</span>
                                 )}
@@ -1488,72 +1509,92 @@ export default function LiveHUD({
                   </button>
                 </div>
 
-                {/* 核心 4 大内场玩法排（极简聚焦：MOSH / HARDCORE / SURF / DIVE — 开圈/撞击后连携解锁更多大招！） */}
+                {/* 核心 4 大内场玩法排（规制场也可强行尝试，触发黑衣大檐帽安保冲过来抓捕架出场！） */}
                 <div className="floor-special-row" style={{ gridTemplateColumns: 'repeat(4, minmax(60px, 1fr))' }}>
                   <button
                     className={`action-btn ${isMoshLocked ? 'main-call' : ''}`}
-                    style={{ padding: '7px 3px', fontSize: 11 }}
-                    disabled={!area.isFloor || !config.unrestricted}
-                    title="全场 Wall of Death 对撞 + 6 组空中騎馬戦（触发后解锁骑马/开圈/硬核连携！）"
+                    style={{ padding: '7px 3px', fontSize: 11, borderColor: !config.unrestricted ? 'rgba(239, 68, 68, 0.65)' : undefined }}
+                    disabled={!area.isFloor}
+                    title={config.unrestricted ? '全场 Wall of Death 对撞 + 6 组空中騎馬戦' : '⚠ 规制场违规动作！触发将被黑衣安保架出场！'}
                     onClick={() => onAction({ id: 'mosh', label: 'モッシュ / Mosh', points: 260 })}
                   >
                     <span>⚔ モッシュ</span>
-                    <span style={{ fontSize: 8.5, color: '#94a3b8' }}>对撞/骑马</span>
+                    <span style={{ fontSize: 8.5, color: !config.unrestricted ? '#fca5a5' : '#94a3b8' }}>
+                      {!config.unrestricted ? '⚠规制违规' : '对撞/骑马'}
+                    </span>
                   </button>
                   <button
                     className={`action-btn ${isHardcorePit ? 'main-call' : ''}`}
                     style={{ padding: '7px 3px', fontSize: 11, borderColor: 'rgba(244, 63, 94, 0.65)' }}
-                    disabled={!area.isFloor || !config.unrestricted}
-                    title="开启日式ハーコーピット：解锁 1~6 六套拳脚大招 + 厄介动态乱入！"
+                    disabled={!area.isFloor}
+                    title={config.unrestricted ? '开启日式ハーコーピット：解锁 1~6 六套拳脚大招！' : '⚠ 规制场打拳将被黑衣安保抓捕架出场！'}
                     onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコー / Pit', points: 320 })}
                   >
                     <span>⚡ ハーコー</span>
-                    <span style={{ fontSize: 8.5, color: '#fda4af' }}>Mosh Pit</span>
+                    <span style={{ fontSize: 8.5, color: '#fda4af' }}>{!config.unrestricted ? '⚠安保抓捕' : 'Mosh Pit'}</span>
                   </button>
                   <button
                     className={`action-btn ${activeFloorEvent === 'surf' ? 'main-call' : ''}`}
-                    style={{ padding: '7px 3px', fontSize: 11 }}
-                    disabled={!area.isFloor || !config.unrestricted}
-                    title="相对舞台横躺滚海冲浪（触发后可无缝衔接 リフト / 二段ダイブ！）"
+                    style={{ padding: '7px 3px', fontSize: 11, borderColor: !config.unrestricted ? 'rgba(239, 68, 68, 0.65)' : undefined }}
+                    disabled={!area.isFloor}
+                    title={config.unrestricted ? '相对舞台横躺滚海冲浪（可无缝衔接 リフト / 二段ダイブ！）' : '⚠ 规制场冲浪将被黑衣安保架出场！'}
                     onClick={() => onAction({ id: 'surf', label: 'サーフ / Surf', points: 320 })}
                   >
                     <span>≈ サーフ</span>
-                    <span style={{ fontSize: 8.5, color: '#94a3b8' }}>横躺冲浪</span>
+                    <span style={{ fontSize: 8.5, color: !config.unrestricted ? '#fca5a5' : '#94a3b8' }}>
+                      {!config.unrestricted ? '⚠规制违规' : '横躺冲浪'}
+                    </span>
                   </button>
                   <button
                     className="action-btn"
-                    style={{ padding: '7px 3px', fontSize: 11 }}
-                    disabled={!area.isFloor || !config.unrestricted}
-                    title="飞跃扑入人群无缝转横躺冲浪（空中可接二段ダイブ / リフト！）"
+                    style={{ padding: '7px 3px', fontSize: 11, borderColor: !config.unrestricted ? 'rgba(239, 68, 68, 0.65)' : undefined }}
+                    disabled={!area.isFloor}
+                    title={config.unrestricted ? '飞跃扑入人群无缝转横躺冲浪！' : '⚠ 规制场跳水将被黑衣安保架出场！'}
                     onClick={() => onAction({ id: 'dive', label: 'ダイブ / Dive', points: 350 })}
                   >
                     <span>↗ ダイブ</span>
-                    <span style={{ fontSize: 8.5, color: '#94a3b8' }}>飞跃跳水</span>
+                    <span style={{ fontSize: 8.5, color: !config.unrestricted ? '#fca5a5' : '#94a3b8' }}>
+                      {!config.unrestricted ? '⚠规制违规' : '飞跃跳水'}
+                    </span>
                   </button>
                 </div>
 
-                {/* 核心三联主操作盘 [ 左手 F/R ] [ JUMP Space ] [ 右手 J/U ] */}
+                {/* 核心三联主操作盘 [ 左手 点指/↑举 ] [ JUMP Space ] [ 右手 点指/↑举 ] */}
                 <div className="masai-big-dock">
                   <button
                     className={`masai-hand-pad ${mUi.leftHandHold || mUi.leftArmRaised ? 'active' : ''}`}
                     disabled={mUi.flippedOverFence || mUi.sulking}
                     onPointerDown={(e) => {
                       e.currentTarget.setPointerCapture(e.pointerId);
-                      leftSwipeRef.current.startY = e.clientY;
+                      leftSwipeRef.current = { startY: e.clientY, downMs: performance.now(), swipedUp: false };
                       onMasaiCommand('setLeftHand', true);
                     }}
-                    onPointerUp={(e) => {
-                      onMasaiCommand('setLeftHand', false);
-                      if (e.clientY - leftSwipeRef.current.startY < -28) {
-                        onMasaiCommand('toggleLeftRaise');
+                    onPointerMove={(e) => {
+                      if (!leftSwipeRef.current.downMs || leftSwipeRef.current.swipedUp) return;
+                      if (e.clientY - leftSwipeRef.current.startY < -18) {
+                        leftSwipeRef.current.swipedUp = true;
+                        onMasaiCommand('setLeftHand', false);
+                        onMasaiCommand('triggerLeftRaise');
                       }
                     }}
-                    onPointerCancel={() => onMasaiCommand('setLeftHand', false)}
-                    title="按住指差し/手振り(F) · 上滑或按 R 切换高举振り上げ"
+                    onPointerUp={() => {
+                      const info = leftSwipeRef.current;
+                      onMasaiCommand('setLeftHand', false);
+                      if (info.downMs && !info.swipedUp && performance.now() - info.downMs < 240) {
+                        onMasaiCommand('tapLeftHand');
+                      }
+                      leftSwipeRef.current = { startY: 0, downMs: 0, swipedUp: false };
+                    }}
+                    onPointerCancel={() => {
+                      onMasaiCommand('setLeftHand', false);
+                      leftSwipeRef.current = { startY: 0, downMs: 0, swipedUp: false };
+                    }}
+                    title="轻点/按住＝干脆指差し(F) · 往上轻滑＝立刻单次高举振り上げ（不锁定，随时可连指出！）"
                   >
                     <span>左手</span>
                     <span style={{ fontSize: 9.5, color: '#cbd5e1', marginTop: 2 }}>
-                      {mUi.leftArmRaised ? '振り上げ R' : `${mUi.handMode === 'point' ? '指差し' : '手振り'} F`}
+                      {mUi.leftArmRaised ? '↑ 振り上げ!' : `${mUi.handMode === 'point' ? '点指' : '手振り'}/↑举`}
+                      <span className="kb-key"> F/R</span>
                     </span>
                   </button>
 
@@ -1583,21 +1624,35 @@ export default function LiveHUD({
                     disabled={mUi.flippedOverFence || mUi.sulking}
                     onPointerDown={(e) => {
                       e.currentTarget.setPointerCapture(e.pointerId);
-                      rightSwipeRef.current.startY = e.clientY;
+                      rightSwipeRef.current = { startY: e.clientY, downMs: performance.now(), swipedUp: false };
                       onMasaiCommand('setRightHand', true);
                     }}
-                    onPointerUp={(e) => {
-                      onMasaiCommand('setRightHand', false);
-                      if (e.clientY - rightSwipeRef.current.startY < -28) {
-                        onMasaiCommand('toggleRightRaise');
+                    onPointerMove={(e) => {
+                      if (!rightSwipeRef.current.downMs || rightSwipeRef.current.swipedUp) return;
+                      if (e.clientY - rightSwipeRef.current.startY < -18) {
+                        rightSwipeRef.current.swipedUp = true;
+                        onMasaiCommand('setRightHand', false);
+                        onMasaiCommand('triggerRightRaise');
                       }
                     }}
-                    onPointerCancel={() => onMasaiCommand('setRightHand', false)}
-                    title="按住指差し/手振り(J) · 上滑或按 U 切换高举振り上げ"
+                    onPointerUp={() => {
+                      const info = rightSwipeRef.current;
+                      onMasaiCommand('setRightHand', false);
+                      if (info.downMs && !info.swipedUp && performance.now() - info.downMs < 240) {
+                        onMasaiCommand('tapRightHand');
+                      }
+                      rightSwipeRef.current = { startY: 0, downMs: 0, swipedUp: false };
+                    }}
+                    onPointerCancel={() => {
+                      onMasaiCommand('setRightHand', false);
+                      rightSwipeRef.current = { startY: 0, downMs: 0, swipedUp: false };
+                    }}
+                    title="轻点/按住＝干脆指差し(J) · 往上轻滑＝立刻单次高举振り上げ（不锁定，随时可连指出！）"
                   >
                     <span>右手</span>
                     <span style={{ fontSize: 9.5, color: '#cbd5e1', marginTop: 2 }}>
-                      {mUi.rightArmRaised ? '振り上げ U' : `${mUi.handMode === 'point' ? '指差し' : '手振り'} J`}
+                      {mUi.rightArmRaised ? '↑ 振り上げ!' : `${mUi.handMode === 'point' ? '点指' : '手振り'}/↑举`}
+                      <span className="kb-key"> J/U</span>
                     </span>
                   </button>
                 </div>
@@ -1733,6 +1788,85 @@ export default function LiveHUD({
                     <EyeOff size={13} /> 沉浸模式
                   </button>
                 </div>
+              </div>
+
+              {/* 实时客制化：安保规制力度 / 最前管理＆壁子态度 / 后区猴子疯狂度 */}
+              <div className="section-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 9 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 13, fontWeight: 800 }}>🔥 现场生态与疯狂力度</span>
+                  <button
+                    className={`btn btn-sm ${!config.unrestricted ? 'btn-active' : ''}`}
+                    style={{ padding: '2px 8px', fontSize: 11, borderColor: config.unrestricted ? '#4ade80' : '#38bdf8' }}
+                    onClick={() => onToggleUnrestricted?.(!config.unrestricted)}
+                  >
+                    {config.unrestricted ? '無規制 LIVE' : '規制 LIVE'}
+                  </button>
+                </div>
+
+                <div>
+                  <div style={{ fontSize: 11.5, color: '#fca5a5', fontWeight: 800, marginBottom: 4 }}>
+                    🛡 安保规制力度：{['放任', '温和', '严管抓捕', '铁腕清场'][crowdPrefs.securityLevel ?? 2]}
+                  </div>
+                  <div className="pill-row">
+                    {[0, 1, 2, 3].map((lv) => (
+                      <button
+                        key={lv}
+                        className={`btn btn-sm ${(crowdPrefs.securityLevel ?? 2) === lv ? 'btn-active' : ''}`}
+                        style={{ padding: '3px 8px', fontSize: 11 }}
+                        onClick={() => onUpdateCrowdPrefs({ securityLevel: lv })}
+                      >
+                        {['0 放任', '1 温和', '2 严管', '3 铁腕'][lv]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div style={{ fontSize: 11.5, color: '#fde047', fontWeight: 800, marginBottom: 4 }}>
+                    💢 前管＆壁子态度：{['佛系共享', '常规护栏', '凶狠护杆', '死守开肘'][crowdPrefs.managerAttitude ?? 2]}
+                  </div>
+                  <div className="pill-row">
+                    {[0, 1, 2, 3].map((lv) => (
+                      <button
+                        key={lv}
+                        className={`btn btn-sm ${(crowdPrefs.managerAttitude ?? 2) === lv ? 'btn-active' : ''}`}
+                        style={{ padding: '3px 8px', fontSize: 11 }}
+                        onClick={() => onUpdateCrowdPrefs({ managerAttitude: lv })}
+                      >
+                        {['0 佛系', '1 常规', '2 凶狠', '3 死守'][lv]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div style={{ fontSize: 11.5, color: '#fdba74', fontWeight: 800, marginBottom: 4 }}>
+                    🐒 后区猴子疯狂度：{['乖巧', '活跃', '暴走厄介', '地狱无规'][crowdPrefs.monkeyCraziness ?? 2]}
+                  </div>
+                  <div className="pill-row">
+                    {[0, 1, 2, 3].map((lv) => (
+                      <button
+                        key={lv}
+                        className={`btn btn-sm ${(crowdPrefs.monkeyCraziness ?? 2) === lv ? 'btn-active' : ''}`}
+                        style={{ padding: '3px 8px', fontSize: 11 }}
+                        onClick={() => onUpdateCrowdPrefs({ monkeyCraziness: lv })}
+                      >
+                        {['0 乖巧', '1 活跃', '2 暴走', '3 地狱'][lv]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  className="btn btn-sm"
+                  style={{ borderColor: '#f97316', color: '#fed7aa' }}
+                  onClick={() => {
+                    onTriggerMonkeyRaid?.();
+                    setSettingsOpen(false);
+                  }}
+                >
+                  🐒 立刻触发：后区猴子冲前排 vs 前管壁子互肘！
+                </button>
               </div>
 
               <div className="section-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>

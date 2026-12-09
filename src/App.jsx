@@ -79,7 +79,17 @@ export default function App() {
   const [activeFloorEvent, setActiveFloorEvent] = useState(null); // null | lift | mosh | cavalry | hardcore_pit | circle_cw | circle_ccw | surf
   const activeFloorEventRef = useRef(activeFloorEvent);
   activeFloorEventRef.current = activeFloorEvent;
-  const [crowdPrefs, setCrowdPrefs] = useState({ autoNpcEnabled: true, autoLiftEnabled: true, density: 1.0 });
+  const [crowdPrefs, setCrowdPrefs] = useState({
+    autoNpcEnabled: true,
+    autoLiftEnabled: true,
+    density: 1.0,
+    securityLevel: 2, // 0放任 / 1温和 / 2严管抓捕 / 3铁腕清场
+    managerAttitude: 2, // 0佛系 / 1常规 / 2凶狠护杆 / 3死守开肘
+    monkeyCraziness: 2, // 0乖巧 / 1活跃 / 2暴走 / 3地狱厄介
+  });
+  const crowdPrefsRef = useRef(crowdPrefs);
+  crowdPrefsRef.current = crowdPrefs;
+  const [securityBanner, setSecurityBanner] = useState(null); // null | { phase, reason }
   const [autoCamPrefs, setAutoCamPrefs] = useState({ beats: 0, smooth: true });
   const [masaiJumpPower, setMasaiJumpPower] = useState(1.0);
   const [masaiUi, setMasaiUi] = useState(null);
@@ -355,6 +365,9 @@ export default function App() {
       eng.crowdSystem.notifyPlayerRes();
       showToast('💥 初動蓄力过猛(>80%)！直接翻过最前栏杆摔到舞台侧了！！');
       pushCrowdShout('柵越えしたあああ！！草！！STAFF 回収！！');
+      if (!configRef.current.unrestricted && crowdPrefsRef.current.securityLevel > 0) {
+        eng.triggerSecurityArrest('翻越最前栏杆');
+      }
     };
     eng.masai.onHandstandSuccess = () => {
       audioEngine.playSfx('handstand');
@@ -371,6 +384,60 @@ export default function App() {
     };
     eng.masai.onBarrierHit = (kind) => {
       audioEngine.playSfx(kind);
+      if (kind === 'kick' && !configRef.current.unrestricted && crowdPrefsRef.current.securityLevel >= 3) {
+        eng.triggerSecurityArrest('猛踹最前栏杆');
+      }
+    };
+    eng.onHardcoreImpact = (moveId) => {
+      if (moveId === 'hc_floorpunch') audioEngine.playSfx('floor_slam');
+      else if (moveId === 'hc_spinkick') audioEngine.playSfx('kick_whoosh');
+      else audioEngine.playSfx('punch');
+    };
+    eng.onSecurityEvent = (ev) => {
+      if (ev.type === 'chase') {
+        audioEngine.playSfx('whistle_eject');
+        setSecurityBanner({ phase: 'chase', reason: ev.reason });
+        showToast(`🚨 规制场违规（${ev.reason}）！黑衣大檐帽安保冲过来抓你了！！`);
+        pushCrowdShout('ピーッ！！黑衣安保冲过来了！！快跑！！🛡');
+      } else if (ev.type === 'grab') {
+        audioEngine.playSfx('shove');
+        setActiveFloorEvent(null);
+        setSustainedMotion(null);
+        setSecurityBanner({ phase: 'grab', reason: ev.reason });
+        // 切至三人称让你清清楚楚看到两名黑衣大檐帽安保架着你往外拖！
+        const tpIdx = CAMERA_MODES.findIndex((m) => m.id === 'tp');
+        if (tpIdx >= 0) setCamModeIdx(tpIdx);
+        showToast(`🛡 已被两名黑衣安保死死架住双臂！正在规制架离内场...`);
+        pushCrowdShout('うわあああ被黑衣保安架住了！！草！！🛡');
+      } else if (ev.type === 'ejected') {
+        audioEngine.playSfx('whistle_eject');
+        setSecurityBanner({ phase: 'ejected', reason: ev.reason });
+        setHudState((prev) => ({
+          ...prev,
+          score: Math.max(0, prev.score - 600),
+          combo: 0,
+          judge: { grade: '🚨 规制出场 -600', color: '#ef4444', ts: Date.now() },
+        }));
+        showToast(`🚨 已被黑衣安保规制出场！（扣 600 分 · 已架回后区罚站）`);
+        pushCrowdShout('规制场别起飞冲浪啊哈哈哈哈！保安真敬业！！');
+        window.clearTimeout(window.__secBannerTimer);
+        window.__secBannerTimer = window.setTimeout(() => setSecurityBanner(null), 2800);
+      }
+    };
+    eng.onFrontBrawl = (ev) => {
+      if (ev.kind === 'manager_rail') {
+        audioEngine.playSfx('elbow_clash');
+        showToast('💢 最前管理暴怒：「别摸我杆子！」前管＆壁子围上来开肘！（按 B / 点开肘反推！）');
+        pushCrowdShout('前排干起来了！！前管护杆开肘了！！💢');
+      } else if (ev.kind === 'kabeko_block') {
+        audioEngine.playSfx('elbow_clash');
+        showToast('🧱 壁子人墙死死顶住了你！按 B / 点「💪 开肘」强行劈开！');
+      } else if (ev.kind === 'monkey_charge') {
+        pushCrowdShout('🐒 后区猴子成群暴走冲向前排！！壁子紧急封堵！！');
+      } else if (ev.kind === 'monkey_clash') {
+        audioEngine.playSfx('elbow_clash');
+        pushCrowdShout('💥 炸裂！前管＆壁子 和 后区猴子 在最前互相肘击干起来了！！');
+      }
     };
     eng.onKobushiSlam = () => {
       audioEngine.playSfx('kobushi_slam');
@@ -688,6 +755,12 @@ export default function App() {
       const judge = audioEngine.judgeTiming();
       engineRef.current?.triggerAction(item.id);
 
+      // 规制场强行违规（起飞/冲浪/跳水/开圈/莫什/打拳）：允许强行起手，但若安保力度 > 0 则黑衣大檐帽安保立刻吹哨冲来抓捕架出场！
+      const BANNED_IN_REGULATED = new Set(['lift', 'surf', 'dive', 'mosh', 'circle_cw', 'circle_ccw', 'hardcore_pit', ...HARDCORE_MOVE_IDS]);
+      if (!configRef.current.unrestricted && crowdPrefsRef.current.securityLevel > 0 && BANNED_IN_REGULATED.has(item.id)) {
+        engineRef.current?.triggerSecurityArrest(item.label || item.id);
+      }
+
       if (['jump', 'oshijump', 'masai', 'dive'].includes(item.id)) {
         audioEngine.playSfx('jump');
       } else if (item.id === 'elbow_push') {
@@ -696,6 +769,8 @@ export default function App() {
         audioEngine.playSfx('pit_roar');
       } else if (item.id === 'hc_spinkick') {
         audioEngine.playSfx('kick_whoosh');
+      } else if (item.id === 'hc_floorpunch') {
+        audioEngine.playSfx('floor_slam');
       } else if (HARDCORE_MOVE_IDS.has(item.id)) {
         audioEngine.playSfx('punch');
       } else if (item.id === 'uo') {
@@ -851,12 +926,26 @@ export default function App() {
       } else if (cmd === 'toggleSulking') {
         const on = m.toggleSulking();
         showToast(on ? '😢 拗ねる（没拿到 Res，抱膝蹲地）' : '重新站起！');
-      } else if (cmd === 'setLeftHand') m.leftHandHold = Boolean(arg);
-      else if (cmd === 'setRightHand') m.rightHandHold = Boolean(arg);
+      } else if (cmd === 'setLeftHand') {
+        m.leftHandHold = Boolean(arg);
+        if (arg) {
+          m.leftRaiseToggle = false;
+          m.leftRaisePulse = 0;
+        }
+      } else if (cmd === 'setRightHand') {
+        m.rightHandHold = Boolean(arg);
+        if (arg) {
+          m.rightRaiseToggle = false;
+          m.rightRaisePulse = 0;
+        }
+      } else if (cmd === 'tapLeftHand') m.tapLeftHand(arg || 0.34);
+      else if (cmd === 'tapRightHand') m.tapRightHand(arg || 0.34);
+      else if (cmd === 'triggerLeftRaise') m.triggerLeftRaise(arg || 0.52);
+      else if (cmd === 'triggerRightRaise') m.triggerRightRaise(arg || 0.52);
       else if (cmd === 'setLeftRaiseHold') m.leftRaiseHold = Boolean(arg);
       else if (cmd === 'setRightRaiseHold') m.rightRaiseHold = Boolean(arg);
-      else if (cmd === 'toggleLeftRaise') m.leftRaiseToggle = !m.leftRaiseToggle;
-      else if (cmd === 'toggleRightRaise') m.rightRaiseToggle = !m.rightRaiseToggle;
+      else if (cmd === 'toggleLeftRaise') m.triggerLeftRaise(0.52);
+      else if (cmd === 'toggleRightRaise') m.triggerRightRaise(0.52);
       const snap = eng.getMasaiUiState();
       if (snap) setMasaiUi({ ...snap });
     },
@@ -1377,6 +1466,8 @@ export default function App() {
           }}
           onDeleteSavedExternalVideo={(id) => setSavedExternalVideos(storage.deleteExternalVideo(id))}
           onClearExternalVideo={handleClearExternalVideo}
+          crowdPrefs={crowdPrefs}
+          onUpdateCrowdPrefs={(patch) => setCrowdPrefs((prev) => ({ ...prev, ...patch }))}
           lastSummary={lastSummary}
         />
       )}
@@ -1478,6 +1569,13 @@ export default function App() {
           }}
           crowdPrefs={crowdPrefs}
           onUpdateCrowdPrefs={(patch) => setCrowdPrefs((prev) => ({ ...prev, ...patch }))}
+          onToggleUnrestricted={(val) => setConfig((prev) => ({ ...prev, unrestricted: val }))}
+          securityBanner={securityBanner}
+          onTriggerMonkeyRaid={() => {
+            const ok = engineRef.current?.triggerMonkeyRaid();
+            if (ok) showToast('🐒 已触发后区猴子暴走冲前排！前管＆壁子迎面开肘拦截！');
+            else showToast('🐒 后区猴子正在前排混战中！');
+          }}
           controlPrefs={controlPrefs}
           onUpdateControlPrefs={(patch) => setControlPrefs((prev) => ({ ...prev, ...patch }))}
           onCameraMotion={(cmId) => {

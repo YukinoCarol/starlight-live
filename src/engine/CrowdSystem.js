@@ -17,12 +17,12 @@ function createNpcShirtTexture(bgHex, title, subtitle, textColor = '#ffffff', bo
 
   ctx.textAlign = 'center';
   ctx.fillStyle = textColor;
-  ctx.font = '900 44px "Microsoft YaHei", sans-serif';
-  ctx.fillText(title, 96, 102);
+  ctx.font = title.length <= 2 ? '900 58px "Microsoft YaHei", sans-serif' : '900 44px "Microsoft YaHei", sans-serif';
+  ctx.fillText(title, 96, 106);
 
   if (subtitle) {
-    ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
-    ctx.fillText(subtitle, 96, 146);
+    ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';
+    ctx.fillText(subtitle, 96, 152);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -119,7 +119,8 @@ function buildHeroFan({
   torsoPivot.position.y = 0.84;
   root.add(torsoPivot);
 
-  const torsoMats = [shirtPlain, shirtPlain, shirtPlain, shirtPlain, shirtBack, shirtPlain];
+  // 角色身份完全通过衣服前胸+后背大字印花与制服帽清晰区分（不再在头顶挂悬浮标签，彻底保持 3D 现场画面清爽！）
+  const torsoMats = [shirtPlain, shirtPlain, shirtPlain, shirtPlain, shirtBack, shirtBack];
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.54, 0.23), torsoMats);
   torso.position.y = 0.27;
   torsoPivot.add(torso);
@@ -158,13 +159,39 @@ function buildHeroFan({
   hair.position.y = 0.014;
   head.add(hair);
 
-  if (hasCap) {
-    const brim = new THREE.Mesh(
-      new THREE.BoxGeometry(0.2, 0.025, 0.14),
-      new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.7 })
-    );
-    brim.position.set(0, 0.06, -0.14);
-    head.add(brim);
+  if (hasCap || role === 'security') {
+    if (role === 'security') {
+      // 黑色制服安保大檐帽（帽顶 + 亮黑帽檐 + 银色帽徽，全场一眼认出！）
+      const capCrown = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.145, 0.135, 0.095, 12),
+        new THREE.MeshStandardMaterial({ color: '#090b12', roughness: 0.45, metalness: 0.18 })
+      );
+      capCrown.position.set(0, 0.115, 0);
+      const capBand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.139, 0.139, 0.022, 12),
+        new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.3, metalness: 0.65 })
+      );
+      capBand.position.set(0, 0.072, 0);
+      const capVisor = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.022, 0.15),
+        new THREE.MeshStandardMaterial({ color: '#05060a', roughness: 0.2, metalness: 0.4 })
+      );
+      capVisor.position.set(0, 0.068, -0.145);
+      capVisor.rotation.x = 0.16;
+      const capBadge = new THREE.Mesh(
+        new THREE.SphereGeometry(0.022, 8, 8),
+        new THREE.MeshStandardMaterial({ color: '#e2e8f0', emissive: '#64748b', emissiveIntensity: 0.4, metalness: 0.8 })
+      );
+      capBadge.position.set(0, 0.11, -0.138);
+      head.add(capCrown, capBand, capVisor, capBadge);
+    } else {
+      const brim = new THREE.Mesh(
+        new THREE.BoxGeometry(0.2, 0.025, 0.14),
+        new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.7 })
+      );
+      brim.position.set(0, 0.06, -0.14);
+      head.add(brim);
+    }
   }
 
   const buildArm = (side, withStick) => {
@@ -201,32 +228,14 @@ function buildHeroFan({
     return { shoulder, elbow, stick, stickMat };
   };
 
-  const isStaff = role === 'staff';
+  const isStaff = role === 'staff' || role === 'security';
   const isGripper = role === 'frontRail' || role === 'manager';
-  const isBareHand = role === 'cavalry_rider' || role === 'hc_mosher';
+  const isBareHand = role === 'cavalry_rider' || role === 'hc_mosher' || role === 'kabeko';
   const leftArm = buildArm(-1, !isStaff && !isGripper && !isBareHand);
   const rightArm = buildArm(1, !isStaff && !isGripper && !isBareHand && Math.random() < 0.45);
 
-  if (role === 'manager') {
-    const badge = createTagSprite('★ 最前管理');
-    badge.position.set(0, 1.88, 0);
-    root.add(badge);
-  } else if (role === 'staff') {
-    const badge = createTagSprite('STAFF', 'rgba(30, 41, 59, 0.85)', '#cbd5e1');
-    badge.scale.set(0.85, 0.22, 1);
-    badge.position.set(0, 1.84, 0);
-    root.add(badge);
-  } else if (role === 'cavalry_rider') {
-    const badge = createTagSprite('⚔ 騎馬戦', 'rgba(220, 38, 38, 0.88)', '#fef08a');
-    badge.scale.set(0.95, 0.24, 1);
-    badge.position.set(0, 1.92, 0);
-    root.add(badge);
-  } else if (role === 'hc_mosher') {
-    const badge = createTagSprite('⚡ ハーコー', 'rgba(236, 72, 153, 0.88)', '#ffffff');
-    badge.scale.set(0.92, 0.23, 1);
-    badge.position.set(0, 1.90, 0);
-    root.add(badge);
-  }
+  // 不在人物头顶悬浮文字牌，全部通过衣服前胸/后背大字印花（前管 / 壁子 / 猴 / 安保 SECURITY）与黑衣大檐帽直观区分！
+  const tagSprite = null;
 
   return {
     root,
@@ -236,6 +245,7 @@ function buildHeroFan({
     rightArm,
     leftLeg,
     rightLeg,
+    tagSprite,
     role,
     baseColor: new THREE.Color(penlightColor),
     baseX: 0,
@@ -249,6 +259,9 @@ function buildHeroFan({
     velZ: 0,
     stumbleTimer: 0,
     stumbleDir: 1,
+    brawlTimer: 0,
+    brawlTargetX: 0,
+    brawlTargetZ: 0,
     phase: Math.random() * Math.PI * 2,
     angle: 0,
     radius: 4.2,
@@ -286,13 +299,31 @@ export class CrowdSystem {
     this.moshElapsed = 0;
     this.hardcoreJoinTimer = 0;
 
-    // 生态与互动状态
+    // 生态与客制化疯狂力度状态（安保规制力度 / 最前管理与壁子态度 / 后区猴子疯狂度！）
     this.venue = null;
     this.unrestricted = true;
     this.autoNpcEnabled = true;
     this.autoLiftEnabled = true;
+    this.securityLevel = 2; // 0: 放任 | 1: 温和 | 2: 严管 | 3: 铁腕抓捕
+    this.managerAttitude = 2; // 0: 佛系 | 1: 常规 | 2: 凶狠护杆 | 3: 死守开肘
+    this.monkeyCraziness = 2; // 0: 佛系 | 1: 活跃 | 2: 暴走 | 3: 地狱厄介
     this.crowdMode = 'normal'; // normal | circle_cw | circle_ccw | mosh | hardcore_pit | compress
     this.crowdModeTimer = 0;
+
+    // 专属动态角色池：黑衣大檐帽安保 / 壁子人墙 / 后区猴子军团
+    this.securityGuards = [];
+    this.kabekoList = [];
+    this.monkeyList = [];
+    this.frontManagers = [];
+
+    // 1) 黑衣安保规制抓捕出场状态机
+    this.securityArrest = null; // { phase: 'chase'|'escort', timer, reason, guards: [], escortStartX, escortStartZ }
+    // 2) 玩家摸最前杆触发前管/壁子打架开肘冷却
+    this.playerRailBrawlCooldown = 0;
+    this.playerKabekoBlockCooldown = 0;
+    // 3) 后区猴子成群冲击最前管理 & 互相肘击事件状态机
+    this.monkeyRaid = null; // { phase: 'charge'|'clash'|'retreat', timer, raiders: [], targetX, clashSparkTimer }
+    this.monkeyRaidCooldown = 6.5;
 
     // 自主狂热事件（多组同时进行！）
     this.autoEvent = null;
@@ -302,6 +333,9 @@ export class CrowdSystem {
     // 玩家行动涟漪传染波（你做动作，周围观众按距离依次沸腾跟进！）
     this.contagion = null; // { type, originX, originZ, age, duration }
     this.onCrowdEventLabel = null;
+    this.onSecurityEvent = null; // ({ type: 'chase'|'grab'|'ejected', reason })
+    this.onFrontBrawl = null; // ({ kind: 'manager_rail'|'kabeko_block'|'monkey_clash', pos, pushX, pushZ })
+    this.onCrowdClashPos = null; // (pos, colorHex) 用于触发 3D 火花冲击波！
   }
 
   build(venue, group) {
@@ -315,21 +349,25 @@ export class CrowdSystem {
     const frontBarrierZ = zMin - 0.42;
     this.frontBarrierZ = frontBarrierZ;
 
-    const texManager = createNpcShirtTexture('#0f172a', 'FRONT', '最前管理', '#facc15', '#facc15');
-    const texStaff = createNpcShirtTexture('#111827', 'STAFF', 'SECURITY', '#e2e8f0', '#64748b');
+    const texManager = createNpcShirtTexture('#0f172a', '前管', '最前管理', '#facc15', '#facc15');
+    const texKabeko = createNpcShirtTexture('#2b0d14', '壁子', '护杆人墙', '#fecaca', '#ef4444');
+    const texSecurity = createNpcShirtTexture('#090b12', '安保', 'SECURITY', '#f8fafc', '#94a3b8');
+    const texMonkey = createNpcShirtTexture('#ea580c', '猴', '后区厄介', '#fef08a', '#ffffff');
     const texUtageWhite = createNpcShirtTexture('#f8fafc', '宴', '無規制', '#0f172a', '#ef4444');
     const texUtageNavy = createNpcShirtTexture('#172554', '燃', 'FULL POWER', '#f8fafc', '#38bdf8');
     const oshiTextures = group.members.map((m) =>
       createNpcShirtTexture(m.color, m.name.slice(0, 3), group.name.slice(0, 5), m.color === '#f8fafc' ? '#0f172a' : '#ffffff', '#ffffff')
     );
 
-    // 1. 最前栏杆邻居 + 金发最前管理（紧贴栏杆站立，双臂 2 骨 IK 精准撑握 1.12m 黑色顶栏！）
-    const railStep = 0.88;
+    // 1. 最前栏杆邻居 + 金发「前管」最前管理（紧贴栏杆，衣服背印「前管 / 最前管理」，随态度调整凶狠度与人数！）
+    const railStep = 0.86;
     const halfStage = Math.min(venue.stageWidth * 0.45, 7.2);
+    const managerSlots = new Set([1, 2, 4, 5, 7, 8]); // 最多 6 位前管按态度激活！
     let slotIdx = 0;
+    let mgrOrder = 0;
     for (let x = -halfStage; x <= halfStage; x += railStep) {
-      if (Math.abs(x) < 0.62) continue;
-      const isManager = slotIdx === 2 || slotIdx === 6;
+      if (Math.abs(x) < 0.56) continue;
+      const isManager = managerSlots.has(slotIdx);
       const mIdx = slotIdx % group.members.length;
       const fan = buildHeroFan({
         shirtTex: isManager ? texManager : oshiTextures[mIdx],
@@ -343,66 +381,114 @@ export class CrowdSystem {
       });
       fan.baseX = x;
       fan.baseY = 0;
-      fan.baseZ = frontBarrierZ + 0.34; // 胸口紧贴金属栏杆后侧，双臂自然前伸稳稳握死顶栏！
+      fan.baseZ = frontBarrierZ + 0.34;
+      fan.curX = fan.baseX;
+      fan.curZ = fan.baseZ;
+      fan.managerRank = isManager ? mgrOrder++ : -1;
+      fan.root.position.set(fan.baseX, fan.baseY, fan.baseZ);
+      this.root.add(fan.root);
+      this.heroFans.push(fan);
+      if (isManager) this.frontManagers.push(fan);
+      slotIdx++;
+    }
+
+    // 1.5 「壁子」护杆人墙小弟（站在最前排后面 2~3 排，衣服背印大字「壁子 / 护杆人墙」，死守后方阻拦冲排！）
+    const kabekoCoords = [
+      [-2.2, 1.08], [-1.1, 1.02], [0.0, 1.05], [1.1, 1.02], [2.2, 1.08],
+      [-2.8, 1.82], [-1.5, 1.76], [0.0, 1.80], [1.5, 1.76], [2.8, 1.82],
+    ];
+    kabekoCoords.forEach(([kx, kzOff], kIdx) => {
+      const clampedX = Math.max(-halfStage * 0.92, Math.min(halfStage * 0.92, kx));
+      const kabeko = buildHeroFan({
+        shirtTex: texKabeko,
+        shirtColor: '#2b0d14',
+        hairColor: kIdx % 2 === 0 ? '#18181b' : '#451a03',
+        penlightColor: '#ef4444',
+        hasCap: kIdx % 3 === 0,
+        role: 'kabeko',
+        faceTex: this.faceTex,
+      });
+      kabeko.baseX = clampedX;
+      kabeko.baseY = 0;
+      kabeko.baseZ = frontBarrierZ + kzOff;
+      kabeko.curX = kabeko.baseX;
+      kabeko.curZ = kabeko.baseZ;
+      kabeko.rank = kIdx;
+      kabeko.root.position.set(kabeko.baseX, kabeko.baseY, kabeko.baseZ);
+      this.root.add(kabeko.root);
+      this.heroFans.push(kabeko);
+      this.kabekoList.push(kabeko);
+    });
+
+    // 2. 内场 42 名活跃精模厄介（其中 10 名为后区「猴子」暴走主力，背印「猴 / 后区厄介」，主动冲前排与前管互肘！）
+    const pitCenterZ = Math.min(zMax - 2.6, zMin + 5.6);
+    const totalInnerHero = 42;
+    for (let i = 0; i < totalInnerHero; i++) {
+      const mIdx = i % group.members.length;
+      const isMonkey = i < 10;
+      const isRunner = i >= 10 && i < 30;
+      const tex = isMonkey ? texMonkey : isRunner ? (i % 2 === 0 ? texUtageWhite : texUtageNavy) : oshiTextures[mIdx];
+      const shirtCol = isMonkey ? '#ea580c' : isRunner ? (i % 2 === 0 ? '#f8fafc' : '#172554') : memberColors[mIdx];
+      const fan = buildHeroFan({
+        shirtTex: tex,
+        shirtColor: shirtCol,
+        hairColor: isMonkey ? (i % 2 === 0 ? '#f97316' : '#22c55e') : i % 5 === 0 ? '#4a3222' : '#181624',
+        penlightColor: isMonkey ? '#ff7b00' : memberColors[mIdx],
+        hasCap: isMonkey ? i % 2 === 0 : i % 4 === 1,
+        hasBackpack: !isMonkey && i % 3 === 2,
+        hasTowel: isMonkey || i % 2 === 0,
+        role: isMonkey ? 'monkey' : isRunner ? 'runner' : 'fan',
+        faceTex: this.faceTex,
+      });
+      const angle = (i / totalInnerHero) * Math.PI * 2;
+      const rad = isMonkey ? 3.2 + (i % 3) * 1.15 : 2.2 + (i % 5) * 1.15;
+      fan.angle = angle;
+      fan.radius = rad;
+      fan.sideTeam = i % 2 === 0 ? -1 : 1;
+      fan.baseX = isMonkey
+        ? ((i - 4.5) / 4.5) * Math.min(4.6, venue.floorWidth * 0.36)
+        : Math.max(-venue.floorWidth * 0.44, Math.min(venue.floorWidth * 0.44, Math.cos(angle) * rad));
+      fan.baseY = 0;
+      fan.baseZ = isMonkey
+        ? Math.min(zMax - 1.2, zMin + 4.4 + (i % 3) * 1.55)
+        : Math.max(zMin + 2.35, Math.min(zMax - 1.1, pitCenterZ + Math.sin(angle) * rad));
       fan.curX = fan.baseX;
       fan.curZ = fan.baseZ;
       fan.root.position.set(fan.baseX, fan.baseY, fan.baseZ);
       this.root.add(fan.root);
       this.heroFans.push(fan);
-      slotIdx++;
+      if (isMonkey) this.monkeyList.push(fan);
     }
 
-    // 2. 内场 42 名活跃精模厄介（宴/燃/本命T恤，大规模参与开圈冲撞、モッシュ对撞、自主托举与人墙！）
-    const pitCenterZ = Math.min(zMax - 2.6, zMin + 5.6);
-    const totalInnerHero = 42;
-    for (let i = 0; i < totalInnerHero; i++) {
-      const mIdx = i % group.members.length;
-      const isRunner = i < 28;
-      const tex = isRunner ? (i % 2 === 0 ? texUtageWhite : texUtageNavy) : oshiTextures[mIdx];
-      const shirtCol = isRunner ? (i % 2 === 0 ? '#f8fafc' : '#172554') : memberColors[mIdx];
-      const fan = buildHeroFan({
-        shirtTex: tex,
-        shirtColor: shirtCol,
-        hairColor: i % 5 === 0 ? '#4a3222' : '#181624',
-        penlightColor: memberColors[mIdx],
-        hasCap: i % 4 === 1,
-        hasBackpack: i % 3 === 2,
-        hasTowel: i % 2 === 0,
-        role: isRunner ? 'runner' : 'fan',
+    // 3. 黑色制服大檐帽 SECURITY 安保小队（7 名：左右护栏翼位 + 中后场巡逻，规制场违规直接冲刺抓捕架出场！）
+    const secPositions = [
+      [-1, zMin + 0.55], [1, zMin + 0.55],
+      [-1, zMin + 3.8],  [1, zMin + 3.8],
+      [-1, zMin + 7.2],  [1, zMin + 7.2],
+      [0, zMax - 0.85],
+    ];
+    secPositions.forEach(([side, sz], sIdx) => {
+      const sec = buildHeroFan({
+        shirtTex: texSecurity,
+        shirtColor: '#090b12',
+        hairColor: '#090b12',
+        penlightColor: '#ef4444',
+        hasCap: true,
+        role: 'security',
         faceTex: this.faceTex,
       });
-      const angle = (i / totalInnerHero) * Math.PI * 2;
-      const rad = 2.0 + (i % 5) * 1.18;
-      fan.angle = angle;
-      fan.radius = rad;
-      fan.sideTeam = i % 2 === 0 ? -1 : 1; // 莫什 Wall of Death 左右军团分队
-      fan.baseX = Math.max(-venue.floorWidth * 0.44, Math.min(venue.floorWidth * 0.44, Math.cos(angle) * rad));
-      fan.baseY = 0;
-      fan.baseZ = Math.max(zMin + 1.3, Math.min(zMax - 1.1, pitCenterZ + Math.sin(angle) * rad));
-      fan.root.position.set(fan.baseX, fan.baseY, fan.baseZ);
-      this.root.add(fan.root);
-      this.heroFans.push(fan);
-    }
-
-    // 3. 两侧墙边 STAFF 安保
-    [-1, 1].forEach((side) => {
-      for (let s = 0; s < 3; s++) {
-        const staff = buildHeroFan({
-          shirtTex: texStaff,
-          shirtColor: '#111827',
-          hairColor: '#11131a',
-          penlightColor: '#ffffff',
-          role: 'staff',
-          faceTex: this.faceTex,
-        });
-        staff.baseX = side * (venue.floorWidth * 0.47);
-        staff.baseY = 0;
-        staff.baseZ = zMin + 1.0 + s * 4.2;
-        staff.root.position.set(staff.baseX, staff.baseY, staff.baseZ);
-        staff.root.rotation.y = side * Math.PI * 0.45;
-        this.root.add(staff.root);
-        this.heroFans.push(staff);
-      }
+      sec.baseX = side === 0 ? 0 : side * (venue.floorWidth * 0.46);
+      sec.baseY = 0;
+      sec.baseZ = Math.min(zMax - 0.6, sz);
+      sec.curX = sec.baseX;
+      sec.curZ = sec.baseZ;
+      sec.side = side;
+      sec.secRank = sIdx;
+      sec.root.position.set(sec.baseX, sec.baseY, sec.baseZ);
+      sec.root.rotation.y = side * Math.PI * 0.45;
+      this.root.add(sec.root);
+      this.heroFans.push(sec);
+      this.securityGuards.push(sec);
     });
 
     // 4. 玩家托举 / 冲浪底座队友（4 名队友：托举时左右 2 人扛肩，冲浪时 4 人托举横躺身躯一路前送！）
@@ -420,12 +506,12 @@ export class CrowdSystem {
       this.supporters.push(sup);
     }
 
-    // 5. 无规场自主人群冲浪 NPC（高燃副歌时平躺高举在人群头顶向最前滚去！）
-    for (let s = 0; s < 2; s++) {
+    // 5. 无规场/高疯狂猴子自主人群冲浪 NPC（最多 3 人同时横躺滚海！）
+    for (let s = 0; s < 3; s++) {
       const surfer = buildHeroFan({
-        shirtTex: s === 0 ? texUtageWhite : oshiTextures[0],
-        shirtColor: s === 0 ? '#f8fafc' : memberColors[0],
-        hairColor: '#1e1b29',
+        shirtTex: s === 0 ? texMonkey : s === 1 ? texUtageWhite : oshiTextures[0],
+        shirtColor: s === 0 ? '#ea580c' : s === 1 ? '#f8fafc' : memberColors[0],
+        hairColor: s === 0 ? '#f97316' : '#1e1b29',
         penlightColor: '#ff7b00',
         role: 'surfer',
         faceTex: this.faceTex,
@@ -438,7 +524,7 @@ export class CrowdSystem {
         x: 0,
         z: zMax - 2,
         speed: 2.0 + s * 0.45,
-        cooldown: 5 + s * 9,
+        cooldown: 4 + s * 6,
       });
     }
 
@@ -605,13 +691,80 @@ export class CrowdSystem {
     this.stickInst.instanceColor.needsUpdate = true;
 
     this.root.add(this.legsInst, this.torsoInst, this.headInst, this.hairInst, this.armInst, this.stickInst);
+    this._syncEcoVisibility();
   }
 
-  setSettings({ autoNpcEnabled, autoLiftEnabled, density, unrestricted }) {
+  setSettings({ autoNpcEnabled, autoLiftEnabled, density, unrestricted, securityLevel, managerAttitude, monkeyCraziness }) {
     if (autoNpcEnabled !== undefined) this.autoNpcEnabled = autoNpcEnabled;
     if (autoLiftEnabled !== undefined) this.autoLiftEnabled = autoLiftEnabled;
     if (density !== undefined) this.density = Math.max(0.25, Math.min(1.0, density));
     if (unrestricted !== undefined) this.unrestricted = unrestricted;
+    if (securityLevel !== undefined) this.securityLevel = Math.max(0, Math.min(3, Number(securityLevel)));
+    if (managerAttitude !== undefined) this.managerAttitude = Math.max(0, Math.min(3, Number(managerAttitude)));
+    if (monkeyCraziness !== undefined) this.monkeyCraziness = Math.max(0, Math.min(3, Number(monkeyCraziness)));
+    this._syncEcoVisibility();
+  }
+
+  _syncEcoVisibility() {
+    // 根据壁子/前管态度与安保力度实时调整场上可见人数
+    const activeKabeko = [0, 4, 7, 10][this.managerAttitude] ?? 7;
+    this.kabekoList.forEach((k, idx) => {
+      k.root.visible = idx < activeKabeko;
+    });
+    const activeSec = [2, 3, 5, 7][this.securityLevel] ?? 5;
+    this.securityGuards.forEach((s, idx) => {
+      s.root.visible = idx < activeSec;
+    });
+    this.monkeyList.forEach((m) => {
+      if (m.tagSprite) m.tagSprite.visible = this.monkeyCraziness >= 1;
+    });
+  }
+
+  // 触发黑衣制服安保规制抓捕出场！（仅规制场且安保力度 > 0 时生效）
+  triggerSecurityArrest(reason, playerPos) {
+    if (!this.venue || this.securityLevel <= 0) return false;
+    if (this.securityArrest) return true; // 已经在抓捕中
+    const activeSec = [2, 3, 5, 7][this.securityLevel] ?? 5;
+    const pool = this.securityGuards.slice(0, activeSec);
+    if (!pool.length) return false;
+    const sorted = [...pool].sort(
+      (a, b) => Math.hypot(a.curX - playerPos.x, a.curZ - playerPos.z) - Math.hypot(b.curX - playerPos.x, b.curZ - playerPos.z)
+    );
+    const guards = sorted.slice(0, Math.min(2, sorted.length));
+    this.securityArrest = {
+      phase: 'chase',
+      timer: 0,
+      reason,
+      guards,
+      escortStartX: playerPos.x,
+      escortStartZ: playerPos.z,
+      escortX: playerPos.x,
+      escortZ: playerPos.z,
+    };
+    this.onSecurityEvent?.({ type: 'chase', reason });
+    return true;
+  }
+
+  // 主动触发一次后区猴子冲前排与前管/壁子互相肘击！
+  triggerMonkeyRaid() {
+    if (!this.venue || !this.monkeyList.length || this.monkeyRaid) return false;
+    const count = this.monkeyCraziness >= 3 ? 7 : this.monkeyCraziness >= 2 ? 5 : 3;
+    const raiders = this.monkeyList.slice(0, Math.min(count, this.monkeyList.length));
+    const targetMgr = this.frontManagers[Math.floor(Math.random() * Math.max(1, this.frontManagers.length))];
+    const targetX = targetMgr ? targetMgr.baseX : (Math.random() - 0.5) * 3.5;
+    this.monkeyRaid = {
+      phase: 'charge',
+      timer: 0,
+      raiders,
+      targetX,
+      clashSparkTimer: 0,
+    };
+    this.onCrowdEventLabel?.('🐒 后区猴子成群暴走冲向前排！！壁子＆前管紧急拦截！！');
+    this.onFrontBrawl?.({
+      kind: 'monkey_charge',
+      pos: { x: targetX, y: 1.15, z: (this.frontBarrierZ ?? 2) + 1.2 },
+    });
+    return true;
   }
 
   setMode(mode, duration = 9.0) {
@@ -693,37 +846,56 @@ export class CrowdSystem {
     const [zMin, zMax] = area.zRange;
     let hitCount = 0;
 
-    const resolveAgainst = (ent, isFirm = false) => {
+    const resolveAgainst = (ent, firmShare = 0.74) => {
       const dx = playerPos.x - ent.curX;
       const dz = playerPos.z - ent.curZ;
       const dSq = dx * dx + dz * dz;
-      if (dSq >= minDistSq) return;
+      if (dSq >= minDistSq) return false;
       hitCount++;
       const dist = Math.sqrt(dSq);
       const nx = dist > 0.001 ? dx / dist : (Math.random() - 0.5);
       const nz = dist > 0.001 ? dz / dist : 1;
       const pen = minDist - dist;
 
-      // 正常走位：玩家承担 74% 阻挡反推（最前栏杆管理更硬 82%），NPC 微微让开避免卡死；开肘期间玩家仅受 12% 阻力！
-      const playerShare = isElbowBurst ? 0.12 : isFirm ? 0.82 : 0.74;
+      // 正常走位：玩家承担阻挡反推（壁子/凶前管极硬 90%！），开肘期间玩家仅受 12% 阻力强行劈开！
+      const playerShare = isElbowBurst ? 0.12 : firmShare;
       const npcShare = 1 - playerShare;
       playerPos.x += nx * pen * playerShare;
       playerPos.z += nz * pen * playerShare;
       ent.pushX = Math.max(-2.6, Math.min(2.6, ent.pushX - nx * pen * npcShare));
       ent.pushZ = Math.max(-2.6, Math.min(2.6, ent.pushZ - nz * pen * npcShare));
+      return true;
     };
 
     for (let i = 0; i < this.heroFans.length; i++) {
       const fan = this.heroFans[i];
-      if (fan.role === 'staff') continue;
-      resolveAgainst(fan, fan.role === 'frontRail' || fan.role === 'manager');
+      if (!fan.root.visible || fan.role === 'staff' || fan.role === 'security') continue;
+      const isWall = fan.role === 'kabeko';
+      const isMgr = fan.role === 'manager' || fan.role === 'frontRail';
+      const firm = isWall ? (this.managerAttitude >= 2 ? 0.92 : 0.84) : isMgr ? 0.86 : 0.74;
+      const collided = resolveAgainst(fan, firm);
+
+      // 壁子拦截反推：玩家不开肘硬往最前冲，壁子直接把玩家顶回去并开肘警告！
+      if (collided && isWall && !isElbowBurst && this.managerAttitude >= 1) {
+        playerPos.z += 0.06 * this.managerAttitude;
+        fan.brawlTimer = Math.max(fan.brawlTimer, 0.95);
+        fan.brawlTargetX = playerPos.x;
+        fan.brawlTargetZ = playerPos.z;
+        if (this.playerKabekoBlockCooldown <= 0) {
+          this.playerKabekoBlockCooldown = 4.2;
+          this.onFrontBrawl?.({
+            kind: 'kabeko_block',
+            pos: { x: fan.curX, y: 1.15, z: fan.curZ },
+          });
+        }
+      }
     }
 
     const activeCount = Math.floor(this.maxCount * this.density);
     for (let i = 0; i < activeCount; i++) {
       const m = this.instMeta[i];
       if (!m || m.onStand) continue;
-      resolveAgainst(m, false);
+      resolveAgainst(m, 0.72);
     }
 
     playerPos.x = Math.max(-halfW, Math.min(halfW, playerPos.x));
@@ -769,7 +941,7 @@ export class CrowdSystem {
 
     for (let i = 0; i < this.heroFans.length; i++) {
       const fan = this.heroFans[i];
-      if (fan.role === 'staff') continue;
+      if (!fan.root.visible || fan.role === 'staff' || fan.role === 'security') continue;
       shoveEntity(fan, true);
     }
     const activeCount = Math.floor(this.maxCount * this.density);
@@ -781,11 +953,18 @@ export class CrowdSystem {
     return shoved;
   }
 
-  update({ dt, elapsed, beatPhase, energy, isOchisabi, sectionId, playerPos, playerSpecialPose, mode }) {
-    if (!this.venue || !this.legsInst) return;
+  update({ dt, elapsed, beatPhase, energy, isOchisabi, sectionId, playerPos, playerSpecialPose, mode, playerGrippingRail = false }) {
+    if (!this.venue || !this.legsInst) return { isEscorting: false };
 
     const isChorus = sectionId === 'chorus1' || sectionId === 'final' || sectionId === 'outro';
-    const isWildFloor = this.unrestricted && mode === 'live';
+    const isWildFloor = (this.unrestricted || this.monkeyCraziness >= 2) && mode === 'live';
+    const floorArea = this.venue.areas[0];
+    const [zMin, zMax] = floorArea.zRange;
+    const pitCenterZ = Math.min(zMax - 2.6, zMin + 5.6);
+    const barrierZ = this.frontBarrierZ ?? (zMin - 0.42);
+
+    if (this.playerRailBrawlCooldown > 0) this.playerRailBrawlCooldown = Math.max(0, this.playerRailBrawlCooldown - dt);
+    if (this.playerKabekoBlockCooldown > 0) this.playerKabekoBlockCooldown = Math.max(0, this.playerKabekoBlockCooldown - dt);
 
     if (this.crowdModeTimer > 0) {
       this.crowdModeTimer -= dt;
@@ -804,7 +983,159 @@ export class CrowdSystem {
       if (this.contagion.age >= this.contagion.duration) this.contagion = null;
     }
 
-    // ==================== 1. 无规场高频自发热闹事件（多组同时沸腾！） ====================
+    // ==================== 0.1 黑衣制服大檐帽 SECURITY 抓捕与规制出场逻辑！ ====================
+    let securityOut = { isEscorting: false, escortPos: null };
+    if (this.securityArrest) {
+      const arr = this.securityArrest;
+      arr.timer += dt;
+      const chaseSpeed = [5.2, 6.2, 7.8, 9.8][this.securityLevel] ?? 7.5;
+      if (arr.phase === 'chase') {
+        let minDist = 999;
+        arr.guards.forEach((g, gi) => {
+          const tx = playerPos.x + (gi === 0 ? -0.58 : 0.58);
+          const tz = playerPos.z + 0.15;
+          const dx = tx - g.curX;
+          const dz = tz - g.curZ;
+          const d = Math.hypot(dx, dz);
+          minDist = Math.min(minDist, d);
+          if (d > 0.08) {
+            const step = Math.min(d, chaseSpeed * dt);
+            g.curX += (dx / d) * step;
+            g.curZ += (dz / d) * step;
+          }
+          g.root.position.set(g.curX, Math.abs(Math.sin(elapsed * 18 + gi)) * 0.14, g.curZ);
+          g.root.rotation.y = Math.atan2(playerPos.x - g.curX, playerPos.z - g.curZ) + Math.PI;
+          const runS = Math.sin(elapsed * 18 + gi);
+          g.torsoPivot.rotation.set(-0.28, 0, 0);
+          g.leftArm.shoulder.rotation.set(1.65 + runS * 0.65, 0, -0.2);
+          g.leftArm.elbow.rotation.set(0.85, 0, 0);
+          g.rightArm.shoulder.rotation.set(1.65 - runS * 0.65, 0, 0.2);
+          g.rightArm.elbow.rotation.set(0.85, 0, 0);
+          g.leftLeg.hip.rotation.set(runS * 0.72, 0, 0);
+          g.leftLeg.knee.rotation.set(-Math.max(0, runS) * 0.9, 0, 0);
+          g.rightLeg.hip.rotation.set(-runS * 0.72, 0, 0);
+          g.rightLeg.knee.rotation.set(-Math.max(0, -runS) * 0.9, 0, 0);
+        });
+        if (minDist < 0.78 || arr.timer >= 1.15) {
+          arr.phase = 'escort';
+          arr.timer = 0;
+          arr.escortStartX = playerPos.x;
+          arr.escortStartZ = playerPos.z;
+          this.onSecurityEvent?.({ type: 'grab', reason: arr.reason });
+        }
+      } else if (arr.phase === 'escort') {
+        const escortDur = 2.45;
+        const p = Math.min(1, arr.timer / escortDur);
+        const targetExitZ = zMax - 0.65;
+        const targetExitX = Math.max(-2.2, Math.min(2.2, arr.escortStartX * 0.4));
+        const curPX = arr.escortStartX + (targetExitX - arr.escortStartX) * p;
+        const curPZ = arr.escortStartZ + (targetExitZ - arr.escortStartZ) * p;
+        securityOut = { isEscorting: true, escortPos: { x: curPX, z: curPZ } };
+
+        arr.guards.forEach((g, gi) => {
+          const sideSign = gi === 0 ? -1 : 1;
+          g.curX = curPX + sideSign * 0.56;
+          g.curZ = curPZ + 0.08;
+          const march = Math.sin(elapsed * 14 + gi * Math.PI);
+          g.root.position.set(g.curX, Math.abs(march) * 0.08, g.curZ);
+          g.root.rotation.y = Math.PI; // 架着玩家面向后区出口大步押送！
+          g.torsoPivot.rotation.set(-0.14, 0, 0);
+          // 内侧手臂死死扣住玩家胳膊！
+          g.leftArm.shoulder.rotation.set(sideSign > 0 ? 1.25 : 0.7, 0, sideSign > 0 ? -0.45 : -0.1);
+          g.leftArm.elbow.rotation.set(0.7, 0, 0);
+          g.rightArm.shoulder.rotation.set(sideSign < 0 ? 1.25 : 0.7, 0, sideSign < 0 ? 0.45 : 0.1);
+          g.rightArm.elbow.rotation.set(0.7, 0, 0);
+          g.leftLeg.hip.rotation.set(march * 0.55, 0, 0);
+          g.leftLeg.knee.rotation.set(-Math.max(0, march) * 0.6, 0, 0);
+          g.rightLeg.hip.rotation.set(-march * 0.55, 0, 0);
+          g.rightLeg.knee.rotation.set(-Math.max(0, -march) * 0.6, 0, 0);
+        });
+
+        if (p >= 1) {
+          const finishedReason = arr.reason;
+          this.securityArrest = null;
+          this.onSecurityEvent?.({ type: 'ejected', reason: finishedReason });
+        }
+      }
+    }
+
+    // ==================== 0.2 玩家去摸最前杆子 → 凶狠前管＆壁子触发打架开肘！ ====================
+    const playerTouchingFront = mode === 'live' && playerPos.z <= zMin + 0.92 && (!playerSpecialPose?.type);
+    if (playerTouchingFront && this.managerAttitude >= 2 && this.playerRailBrawlCooldown <= 0 && !this.securityArrest) {
+      // 找到距离玩家最近的前管或壁子
+      let nearestMgr = null;
+      let nearestDist = 999;
+      this.frontManagers.forEach((mgr) => {
+        const d = Math.hypot(mgr.curX - playerPos.x, mgr.curZ - playerPos.z);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestMgr = mgr;
+        }
+      });
+      const triggerRadius = this.managerAttitude >= 3 ? 2.45 : 1.75;
+      if (nearestMgr && (nearestDist < triggerRadius || playerGrippingRail)) {
+        this.playerRailBrawlCooldown = this.managerAttitude >= 3 ? 4.8 : 7.5;
+        nearestMgr.brawlTimer = 2.0;
+        nearestMgr.brawlTargetX = playerPos.x;
+        nearestMgr.brawlTargetZ = playerPos.z;
+        // 顺带叫上最近的 2 个壁子一起围上来开肘！
+        const activeKabeko = [0, 4, 7, 10][this.managerAttitude] ?? 7;
+        this.kabekoList.slice(0, activeKabeko).forEach((kb) => {
+          if (Math.hypot(kb.curX - playerPos.x, kb.curZ - playerPos.z) < 2.6) {
+            kb.brawlTimer = 1.9;
+            kb.brawlTargetX = playerPos.x;
+            kb.brawlTargetZ = playerPos.z;
+          }
+        });
+        const pushDirX = playerPos.x >= nearestMgr.curX ? 1 : -1;
+        this.onFrontBrawl?.({
+          kind: 'manager_rail',
+          pos: { x: (playerPos.x + nearestMgr.curX) * 0.5, y: 1.18, z: playerPos.z },
+          pushX: pushDirX * (this.managerAttitude >= 3 ? 0.55 : 0.35),
+          pushZ: this.managerAttitude >= 3 ? 0.62 : 0.38,
+        });
+      }
+    }
+
+    // ==================== 0.3 后区猴子暴走冲击最前管理 & 互相肘击状态机！ ====================
+    if (mode === 'live' && this.autoNpcEnabled && this.crowdMode === 'normal') {
+      if (this.monkeyRaid) {
+        const raid = this.monkeyRaid;
+        raid.timer += dt;
+        if (raid.phase === 'charge' && raid.timer >= 1.35) {
+          raid.phase = 'clash';
+          raid.timer = 0;
+          this.onCrowdEventLabel?.('💥 前管＆壁子 vs 后区猴子 在最前互相肘击干起来了！！');
+          this.onFrontBrawl?.({
+            kind: 'monkey_clash',
+            pos: { x: raid.targetX, y: 1.15, z: barrierZ + 0.9 },
+          });
+        } else if (raid.phase === 'clash') {
+          raid.clashSparkTimer -= dt;
+          if (raid.clashSparkTimer <= 0) {
+            raid.clashSparkTimer = 0.42;
+            this.onCrowdClashPos?.(
+              { x: raid.targetX + (Math.random() - 0.5) * 2.0, y: 1.12, z: barrierZ + 0.95 + Math.random() * 0.5 },
+              '#f97316'
+            );
+          }
+          if (raid.timer >= 3.4) {
+            raid.phase = 'retreat';
+            raid.timer = 0;
+          }
+        } else if (raid.phase === 'retreat' && raid.timer >= 1.3) {
+          this.monkeyRaid = null;
+          this.monkeyRaidCooldown = this.monkeyCraziness >= 3 ? 4.5 + Math.random() * 3.0 : 9.0 + Math.random() * 5.0;
+        }
+      } else if (this.monkeyCraziness >= 2) {
+        this.monkeyRaidCooldown -= dt;
+        if (this.monkeyRaidCooldown <= 0) {
+          this.triggerMonkeyRaid();
+        }
+      }
+    }
+
+    // ==================== 1. 客制化后区猴子疯狂度驱动的高频自发热闹事件！ ====================
     if (mode === 'live' && this.autoNpcEnabled && this.crowdMode === 'normal') {
       if (this.autoEvent) {
         this.autoEvent.timer -= dt;
@@ -816,43 +1147,57 @@ export class CrowdSystem {
         this.autoCooldown -= dt;
         if (this.autoCooldown <= 0) {
           let pool;
+          const craziness = this.monkeyCraziness;
           if (isOchisabi) {
             pool = [
               { type: 'kecha_wave', label: '周囲：落ちサビ全力ケチャ＆UO焚き！！' },
               { type: 'multi_lift', label: '周囲：落ちサビ多点リフト発生！！' },
             ];
-          } else if (this.unrestricted) {
+          } else if (craziness >= 2 || (this.unrestricted && craziness >= 1)) {
             pool = [
-              { type: 'wild_masai', label: '周囲：無規制マサイ乱舞！！' },
+              { type: 'wild_masai', label: '周囲：后区猴子暴走マサイ乱舞！！' },
+              { type: 'compress', label: '周囲：后区疯狂向前压缩！！' },
+              { type: 'mini_circle', label: '周囲：后区猴子自发开圈サークル ↻' },
               { type: 'twostep', label: '周囲：フロア一斉ツーステ！！' },
-              { type: 'compress', label: '周囲：最前へ激しい圧縮発生！！' },
-              { type: 'mini_circle', label: '周囲：中央で自発サークル発生 ↻' },
             ];
             if (this.autoLiftEnabled) {
-              pool.push({ type: 'multi_lift', label: '周囲：複数リフト同時発生！！🙌' });
+              pool.push({ type: 'multi_lift', label: '周囲：后区多点同时起飞リフト！！🙌' });
             }
-          } else {
+            if (craziness >= 3) {
+              pool.push({ type: 'mosh', label: '周囲：地狱厄介自发全员モッシュ对撞！！⚔' });
+              pool.push({ type: 'compress', label: '周囲：后区全员暴冲压缩抢杆！！' });
+            }
+          } else if (craziness === 1) {
             pool = [
               { type: 'oshijump', label: '周囲：息ぴったり推しジャン' },
+              { type: 'twostep', label: '周囲：轻快ツーステ应援中' },
               { type: 'furicopy_wave', label: '周囲：全体振りコピ同調中' },
+            ];
+          } else {
+            pool = [
+              { type: 'furicopy_wave', label: '周囲：乖巧平和地偶打Call中' },
             ];
           }
 
           const pick = pool[Math.floor(Math.random() * pool.length)];
-          // 随机挑 3 个中场精模观众同时触发托举！
-          const liftSet = new Set([10 + Math.floor(Math.random() * 5), 16 + Math.floor(Math.random() * 5), 22 + Math.floor(Math.random() * 4)]);
+          const liftCount = [1, 2, 4, 6][craziness] ?? 3;
+          const liftSet = new Set();
+          for (let li = 0; li < liftCount; li++) {
+            liftSet.add(12 + ((li * 5 + Math.floor(Math.random() * 4)) % 28));
+          }
           this.autoEvent = {
             ...pick,
-            timer: this.unrestricted ? 6.2 : 5.0,
+            timer: craziness >= 3 ? 6.8 : craziness >= 2 ? 5.8 : 4.6,
             liftSet,
           };
-          // 无规场事件间隔极短（3~5.5秒），永远热火朝天不冷场！
-          this.autoCooldown = this.unrestricted ? 3.2 + Math.random() * 2.5 : 8.0 + Math.random() * 4.0;
+          // 猴子疯狂度越高，事件冷却越短（3级地狱厄介仅 1.6~3.0s 几乎不停歇！）
+          const cdBase = [14.0, 7.5, 3.2, 1.6][craziness] ?? 4.0;
+          this.autoCooldown = cdBase + Math.random() * (craziness >= 3 ? 1.4 : 2.6);
           this.onCrowdEventLabel?.(pick.label);
 
-          // 同步引爆一小波随机 UO 橙光大闪！
-          if (this.unrestricted || isOchisabi) {
-            for (let k = 0; k < 18; k++) {
+          if (craziness >= 2 || isOchisabi) {
+            const uoCnt = craziness >= 3 ? 32 : 18;
+            for (let k = 0; k < uoCnt; k++) {
               const rIdx = Math.floor(Math.random() * this.instMeta.length);
               if (!this.instMeta[rIdx].onStand) this.instMeta[rIdx].uoTimer = 4.5 + Math.random() * 3.5;
             }
@@ -861,9 +1206,6 @@ export class CrowdSystem {
       }
     }
 
-    const floorArea = this.venue.areas[0];
-    const [zMin, zMax] = floorArea.zRange;
-    const pitCenterZ = Math.min(zMax - 2.6, zMin + 5.6);
     const activeEventType = this.crowdMode !== 'normal' ? this.crowdMode : this.autoEvent?.type || 'normal';
 
     // ==================== 1.5 地面战区脉冲光环 + 多组空中骑马战 + ハーコーピット NPC 乱入！ ====================
@@ -973,18 +1315,24 @@ export class CrowdSystem {
       });
     }
 
-    // ==================== 2. 无规场自主人群冲浪 NPC（相对舞台横躺滚过人群头顶！） ====================
+    // ==================== 2. 自主人群冲浪 NPC（人数与频率随「后区猴子疯狂度」动态暴涨！） ====================
     const qSurfSide = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI * 0.5);
     const qSurfRoll = new THREE.Quaternion();
     const axisY = new THREE.Vector3(0, 1, 0);
+    const maxSurfers = this.monkeyCraziness >= 3 ? 3 : this.monkeyCraziness >= 2 ? 2 : this.monkeyCraziness === 1 && this.unrestricted ? 1 : 0;
     this.npcSurfers.forEach((s, sIdx) => {
-      if (!isWildFloor || !this.autoNpcEnabled || (!isChorus && this.crowdMode !== 'mosh')) {
+      const canSurf =
+        sIdx < maxSurfers &&
+        mode === 'live' &&
+        this.autoNpcEnabled &&
+        (this.monkeyCraziness >= 3 || isChorus || this.crowdMode === 'mosh');
+      if (!canSurf) {
         s.fan.root.visible = false;
         s.active = false;
         return;
       }
       if (!s.active) {
-        s.cooldown -= dt;
+        s.cooldown -= dt * (this.monkeyCraziness >= 3 ? 2.1 : 1.0);
         if (s.cooldown <= 0) {
           s.active = true;
           s.x = (Math.random() - 0.5) * (this.venue.floorWidth * 0.52);
@@ -994,7 +1342,6 @@ export class CrowdSystem {
       } else {
         s.z -= dt * s.speed;
         s.x += Math.sin(elapsed * 2.6 + sIdx * 2.1) * dt * 1.05;
-        // 相对舞台横躺（头朝 -X、脚朝 +X，身体平行舞台），绕自身脊柱轴朝舞台 -Z 方向向前滚海！
         qSurfRoll.setFromAxisAngle(axisY, elapsed * 4.0 + sIdx * 1.7);
         s.fan.root.quaternion.copy(qSurfSide).multiply(qSurfRoll);
         s.fan.root.position.set(s.x + 0.82, 1.88 + Math.sin(elapsed * 10 + sIdx) * 0.13, s.z);
@@ -1003,7 +1350,7 @@ export class CrowdSystem {
         if (s.z <= zMin + 0.6) {
           s.active = false;
           s.fan.root.visible = false;
-          s.cooldown = 7 + Math.random() * 8;
+          s.cooldown = this.monkeyCraziness >= 3 ? 2.2 + Math.random() * 2.5 : 6 + Math.random() * 6;
         }
       }
     });
@@ -1035,8 +1382,33 @@ export class CrowdSystem {
     const jumpBase = Math.max(0, Math.sin(beatPhase * Math.PI)) * (0.12 + energy * 0.28);
     const uoOrange = new THREE.Color('#ff7b00');
 
-    // ==================== 4. 更新精模前排邻居 / 最前管理 / 中场活跃厄介 ====================
+    // ==================== 4. 更新精模前管 / 壁子 / 黑衣安保 / 后区猴子 / 中场活跃厄介 ====================
+    const arrestGuardsSet = new Set(this.securityArrest?.guards || []);
+    const raidRaidersSet = new Set(this.monkeyRaid?.raiders || []);
+    const activeMgrCount = [1, 2, 4, 6][this.managerAttitude] ?? 4;
+
     this.heroFans.forEach((fan, idx) => {
+      if (!fan.root.visible) return;
+      if (fan.brawlTimer > 0) fan.brawlTimer = Math.max(0, fan.brawlTimer - dt);
+
+      if (fan.role === 'security') {
+        if (arrestGuardsSet.has(fan)) return; // 正在抓捕押送玩家，由 0.1 接管！
+        // 平常巡逻警戒姿势：穿黑色制服戴大檐帽，双手交叉胸前/背后威严扫视内场！
+        const patrolZ = fan.baseZ + (this.securityLevel >= 2 ? Math.sin(elapsed * 0.85 + fan.secRank * 1.7) * 0.9 : 0);
+        fan.curX += (fan.baseX - fan.curX) * (1 - Math.exp(-3.5 * dt));
+        fan.curZ += (patrolZ - fan.curZ) * (1 - Math.exp(-3.5 * dt));
+        fan.root.position.set(fan.curX, 0, fan.curZ);
+        fan.root.rotation.y = fan.side === 0 ? 0 : fan.side * Math.PI * 0.45 + Math.sin(elapsed * 0.7 + fan.secRank) * 0.2;
+        fan.torsoPivot.rotation.set(0, 0, 0);
+        fan.leftArm.shoulder.rotation.set(0.45, 0, 0.38);
+        fan.leftArm.elbow.rotation.set(1.1, 0, 0);
+        fan.rightArm.shoulder.rotation.set(0.45, 0, -0.38);
+        fan.rightArm.elbow.rotation.set(1.1, 0, 0);
+        fan.leftLeg.hip.rotation.set(0, 0, 0);
+        fan.rightLeg.hip.rotation.set(0, 0, 0);
+        return;
+      }
+
       if (fan.role === 'staff') {
         fan.leftArm.shoulder.rotation.set(0.35, 0, 0.35);
         fan.rightArm.shoulder.rotation.set(0.35, 0, -0.35);
@@ -1059,54 +1431,166 @@ export class CrowdSystem {
       }
 
       if (fan.role === 'frontRail' || fan.role === 'manager') {
-        // 最前栏杆邻居与最前管理：紧贴金属栏杆，2 骨平面 IK 让双手精准撑握在 1.12m 顶栏上，绝不悬空离杆！
-        const barrierZ = this.frontBarrierZ ?? (zMin - 0.42);
-        const railHop = isOchisabi
-          ? 0.03
-          : jumpBase * (isWildFloor && isChorus ? 1.85 * fan.wildFactor : 0.72);
-        y += railHop;
+        // 最前管理「前管」：态度越凶，マサイ跳跃频次和高度越恐怖！被猴子冲排或玩家摸杆时立刻转身开肘打架！
+        const isActiveMgr = fan.role === 'manager' && fan.managerRank < activeMgrCount;
+        const raidClashHere =
+          this.monkeyRaid?.phase === 'clash' && Math.abs(fan.baseX - this.monkeyRaid.targetX) < 2.6;
+        const isBrawling = fan.brawlTimer > 0 || (isActiveMgr && raidClashHere);
 
-        if (this.resLookTimer > 0 && Math.abs(fan.baseX - playerPos.x) < 5.0) {
-          // 爆饭撒回头惊叹：左手依然牢牢握紧最前金属栏杆，右手挥臂致意！
-          torsoPitch = -0.14;
-          rotY = Math.atan2(playerPos.x - x, playerPos.z - z) + Math.PI * 0.85;
-          fan.leftArm.shoulder.rotation.set(0.32, 0, -0.05);
-          fan.leftArm.elbow.rotation.set(1.38, 0, 0);
-          fan.rightArm.shoulder.rotation.set(2.35 - wave * 0.45, 0, 0.32);
-          fan.rightArm.elbow.rotation.set(0.25, 0, 0);
-        } else if (isOchisabi || contagionType === 'kecha') {
-          torsoPitch = -0.26;
-          const k = Math.sin(elapsed * 14 + fan.phase) * 0.42;
-          fan.leftArm.shoulder.rotation.set(1.85 + k, 0, -0.1);
-          fan.leftArm.elbow.rotation.set(0.2, 0, 0);
-          fan.rightArm.shoulder.rotation.set(1.85 - k, 0, 0.1);
-          fan.rightArm.elbow.rotation.set(0.2, 0, 0);
-        } else if (railHop > 0.38) {
-          // 副歌猛跳腾空瞬间松开栏杆举臂，落地立刻回握金属顶栏！
-          torsoPitch = -0.12;
-          fan.leftArm.shoulder.rotation.set(2.35, 0, -0.45);
-          fan.leftArm.elbow.rotation.set(0.55, 0, 0);
-          fan.rightArm.shoulder.rotation.set(2.35, 0, 0.45);
-          fan.rightArm.elbow.rotation.set(0.55, 0, 0);
+        if (isBrawling) {
+          const tx = fan.brawlTimer > 0 ? fan.brawlTargetX : this.monkeyRaid.targetX;
+          const tz = fan.brawlTimer > 0 ? fan.brawlTargetZ : barrierZ + 1.05;
+          const elbowSwing = Math.sin(elapsed * 22 + fan.phase);
+          rotY = Math.atan2(tx - x, tz - z) + Math.PI;
+          z += 0.14 + Math.abs(elbowSwing) * 0.12;
+          y += Math.abs(Math.sin(elapsed * 14 + fan.phase)) * 0.14;
+          torsoPitch = -0.28;
+          // 凶狠双肘横劈推击姿势！
+          fan.leftArm.shoulder.rotation.set(1.25 + elbowSwing * 0.55, 0, -0.82 - Math.max(0, elbowSwing) * 0.35);
+          fan.leftArm.elbow.rotation.set(1.65, 0, 0);
+          fan.rightArm.shoulder.rotation.set(1.25 - elbowSwing * 0.55, 0, 0.82 + Math.max(0, -elbowSwing) * 0.35);
+          fan.rightArm.elbow.rotation.set(1.65, 0, 0);
         } else {
-          // 2 骨解析 IK 精准钉住 1.12m 顶栏（计入 torsoPitch 前倾旋转与肩关节前移！）
-          torsoPitch = -0.18;
-          const shoulderY = y + 0.84 + 0.48 * Math.cos(torsoPitch);
-          const shoulderZ = z + 0.48 * Math.sin(torsoPitch);
-          const forward = Math.max(0.08, shoulderZ - barrierZ);
-          const down = shoulderY - 1.12;
-          const L1 = 0.23;
-          const L2 = 0.23;
-          const dist = Math.min(L1 + L2 - 0.008, Math.max(0.10, Math.hypot(forward, down)));
-          const targetWorld = Math.atan2(forward, down);
-          const cosA = Math.max(-1, Math.min(1, (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist)));
-          const cosB = Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2)));
-          const shX = targetWorld - Math.acos(cosA) - torsoPitch;
-          const elX = Math.PI - Math.acos(cosB);
-          fan.leftArm.shoulder.rotation.set(shX, 0, -0.04);
-          fan.leftArm.elbow.rotation.set(elX, 0, 0);
-          fan.rightArm.shoulder.rotation.set(shX, 0, 0.04);
-          fan.rightArm.elbow.rotation.set(elX, 0, 0);
+          // 前管态度越凶 -> マサイ跳跃频率与高度按档位飙升！
+          let railHop = isOchisabi ? 0.03 : jumpBase * (isWildFloor && isChorus ? 1.65 * fan.wildFactor : 0.72);
+          if (isActiveMgr && !isOchisabi && mode === 'live') {
+            const attFreq = [2.2, 4.0, 6.4, 8.8][this.managerAttitude] ?? 5.5;
+            const attHeight = [0.18, 0.45, 0.88, 1.18][this.managerAttitude] ?? 0.75;
+            const mCycle = Math.max(0, Math.sin(elapsed * attFreq + fan.phase));
+            railHop = Math.max(railHop, Math.pow(mCycle, 1.35) * attHeight);
+          }
+          y += railHop;
+
+          if (this.resLookTimer > 0 && Math.abs(fan.baseX - playerPos.x) < 5.0) {
+            torsoPitch = -0.14;
+            rotY = Math.atan2(playerPos.x - x, playerPos.z - z) + Math.PI * 0.85;
+            fan.leftArm.shoulder.rotation.set(0.32, 0, -0.05);
+            fan.leftArm.elbow.rotation.set(1.38, 0, 0);
+            fan.rightArm.shoulder.rotation.set(2.35 - wave * 0.45, 0, 0.32);
+            fan.rightArm.elbow.rotation.set(0.25, 0, 0);
+          } else if (isOchisabi || contagionType === 'kecha') {
+            torsoPitch = -0.26;
+            const k = Math.sin(elapsed * 14 + fan.phase) * 0.42;
+            fan.leftArm.shoulder.rotation.set(1.85 + k, 0, -0.1);
+            fan.leftArm.elbow.rotation.set(0.2, 0, 0);
+            fan.rightArm.shoulder.rotation.set(1.85 - k, 0, 0.1);
+            fan.rightArm.elbow.rotation.set(0.2, 0, 0);
+          } else if (railHop > 0.34) {
+            torsoPitch = -0.12;
+            fan.leftArm.shoulder.rotation.set(2.45, 0, -0.45);
+            fan.leftArm.elbow.rotation.set(0.42, 0, 0);
+            fan.rightArm.shoulder.rotation.set(2.45, 0, 0.45);
+            fan.rightArm.elbow.rotation.set(0.42, 0, 0);
+          } else {
+            // 2 骨解析 IK 精准钉住 1.12m 顶栏（计入 torsoPitch 前倾旋转与肩关节前移！）
+            torsoPitch = -0.18;
+            const shoulderY = y + 0.84 + 0.48 * Math.cos(torsoPitch);
+            const shoulderZ = z + 0.48 * Math.sin(torsoPitch);
+            const forward = Math.max(0.08, shoulderZ - barrierZ);
+            const down = shoulderY - 1.12;
+            const L1 = 0.23;
+            const L2 = 0.23;
+            const dist = Math.min(L1 + L2 - 0.008, Math.max(0.10, Math.hypot(forward, down)));
+            const targetWorld = Math.atan2(forward, down);
+            const cosA = Math.max(-1, Math.min(1, (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist)));
+            const cosB = Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2)));
+            const shX = targetWorld - Math.acos(cosA) - torsoPitch;
+            const elX = Math.PI - Math.acos(cosB);
+            fan.leftArm.shoulder.rotation.set(shX, 0, -0.04);
+            fan.leftArm.elbow.rotation.set(elX, 0, 0);
+            fan.rightArm.shoulder.rotation.set(shX, 0, 0.04);
+            fan.rightArm.elbow.rotation.set(elX, 0, 0);
+          }
+        }
+      } else if (fan.role === 'kabeko') {
+        // ==================== 【壁子（かべこ）】第 2~3 排护杆人墙小弟！ ====================
+        // 横向卡位阻拦玩家与后区猴子，遇到冲排直接张开双肘狠狠顶撞！
+        const raidNear = this.monkeyRaid && (this.monkeyRaid.phase === 'charge' || this.monkeyRaid.phase === 'clash');
+        const playerNearWall = playerPos.z < fan.baseZ + 1.8 && Math.abs(playerPos.x - fan.baseX) < 1.8;
+        if (raidNear) {
+          // 冲向猴子冲击点组成铜墙铁壁！
+          x += (this.monkeyRaid.targetX - x) * 0.42;
+          z = barrierZ + 1.08 + (fan.rank % 2) * 0.48;
+          rotY = Math.PI + Math.sin(elapsed * 18 + fan.phase) * 0.25; // 转身面朝后区迎击猴子！
+          const clash = Math.sin(elapsed * 21 + fan.phase);
+          y += Math.abs(clash) * 0.14;
+          torsoPitch = -0.32;
+          fan.leftArm.shoulder.rotation.set(1.22 + clash * 0.55, 0, -0.88);
+          fan.leftArm.elbow.rotation.set(1.7, 0, 0);
+          fan.rightArm.shoulder.rotation.set(1.22 - clash * 0.55, 0, 0.88);
+          fan.rightArm.elbow.rotation.set(1.7, 0, 0);
+        } else if (fan.brawlTimer > 0) {
+          rotY = Math.atan2(fan.brawlTargetX - x, fan.brawlTargetZ - z) + Math.PI;
+          const jab = Math.sin(elapsed * 20 + fan.phase);
+          torsoPitch = -0.26;
+          fan.leftArm.shoulder.rotation.set(1.25 + jab * 0.5, 0, -0.85);
+          fan.leftArm.elbow.rotation.set(1.68, 0, 0);
+          fan.rightArm.shoulder.rotation.set(1.25 - jab * 0.5, 0, 0.85);
+          fan.rightArm.elbow.rotation.set(1.68, 0, 0);
+        } else {
+          // 平日卡位防守：微幅横移封堵来路，双肘微张架起“壁”字人墙！
+          if (playerNearWall && this.managerAttitude >= 2) {
+            x += (playerPos.x - x) * 0.28;
+          }
+          y += jumpBase * (0.4 + this.managerAttitude * 0.22);
+          torsoPitch = -0.14;
+          fan.leftArm.shoulder.rotation.set(0.92, 0, -0.68);
+          fan.leftArm.elbow.rotation.set(1.42, 0, 0);
+          fan.rightArm.shoulder.rotation.set(0.92, 0, 0.68);
+          fan.rightArm.elbow.rotation.set(1.42, 0, 0);
+        }
+        fan.leftLeg.hip.rotation.set(0, 0, -0.14);
+        fan.rightLeg.hip.rotation.set(0, 0, 0.14);
+        fan.leftLeg.knee.rotation.set(-0.22, 0, 0);
+        fan.rightLeg.knee.rotation.set(-0.22, 0, 0);
+      } else if (fan.role === 'monkey' && raidRaidersSet.has(fan) && this.monkeyRaid) {
+        // ==================== 【后区猴子暴走冲击最前管理 & 互相肘击！】 ====================
+        const raid = this.monkeyRaid;
+        const rIdx = raid.raiders.indexOf(fan);
+        const spreadX = (rIdx - (raid.raiders.length - 1) * 0.5) * 0.62;
+        const goalX = Math.max(-this.venue.floorWidth * 0.42, Math.min(this.venue.floorWidth * 0.42, raid.targetX + spreadX));
+        const goalZ = barrierZ + 1.25 + (rIdx % 2) * 0.35;
+
+        if (raid.phase === 'charge') {
+          const p = Math.min(1, raid.timer / 1.35);
+          x = fan.baseX + (goalX - fan.baseX) * p;
+          z = fan.baseZ + (goalZ - fan.baseZ) * p;
+          const runS = Math.sin(elapsed * 20 + fan.phase);
+          y += Math.abs(runS) * 0.24;
+          torsoPitch = -0.38;
+          fan.leftLeg.hip.rotation.set(runS * 0.8, 0, 0);
+          fan.leftLeg.knee.rotation.set(-Math.max(0, runS) * 1.0, 0, 0);
+          fan.rightLeg.hip.rotation.set(-runS * 0.8, 0, 0);
+          fan.rightLeg.knee.rotation.set(-Math.max(0, -runS) * 1.0, 0, 0);
+          fan.leftArm.shoulder.rotation.set(1.65 + runS * 0.6, 0, -0.45);
+          fan.leftArm.elbow.rotation.set(1.25, 0, 0);
+          fan.rightArm.shoulder.rotation.set(1.65 - runS * 0.6, 0, 0.45);
+          fan.rightArm.elbow.rotation.set(1.25, 0, 0);
+        } else if (raid.phase === 'clash') {
+          // 贴脸撞击前管＆壁子！双方互相暴力肘击推搡弹开再撞！
+          const ram = Math.sin(elapsed * 22 + fan.phase);
+          x = goalX + Math.sin(elapsed * 9 + rIdx) * 0.28;
+          z = goalZ + Math.sin(elapsed * 14 + rIdx) * 0.22;
+          y += Math.abs(ram) * 0.22;
+          torsoPitch = -0.35;
+          fan.leftArm.shoulder.rotation.set(1.32 + ram * 0.65, 0, -0.88);
+          fan.leftArm.elbow.rotation.set(1.68, 0, 0);
+          fan.rightArm.shoulder.rotation.set(1.32 - ram * 0.65, 0, 0.88);
+          fan.rightArm.elbow.rotation.set(1.68, 0, 0);
+          fan.leftLeg.hip.rotation.set(0.35 + ram * 0.35, 0, -0.12);
+          fan.rightLeg.hip.rotation.set(0.35 - ram * 0.35, 0, 0.12);
+        } else {
+          // 被壁子/前管顶飞后退回后区伺机再冲！
+          const p = Math.min(1, raid.timer / 1.3);
+          x = goalX + (fan.baseX - goalX) * p;
+          z = goalZ + (fan.baseZ - goalZ) * p;
+          rotY = Math.PI;
+          const runS = Math.sin(elapsed * 18 + fan.phase);
+          y += Math.abs(runS) * 0.16;
+          fan.leftLeg.hip.rotation.set(runS * 0.65, 0, 0);
+          fan.rightLeg.hip.rotation.set(-runS * 0.65, 0, 0);
+          fan.leftArm.shoulder.rotation.set(1.5, 0, -0.4);
+          fan.rightArm.shoulder.rotation.set(1.5, 0, 0.4);
         }
       } else {
         const localEvent =
@@ -1404,6 +1888,7 @@ export class CrowdSystem {
     this.hairInst.instanceMatrix.needsUpdate = true;
     this.armInst.instanceMatrix.needsUpdate = true;
     this.stickInst.instanceMatrix.needsUpdate = true;
+    return securityOut;
   }
 
   clear() {
@@ -1413,6 +1898,12 @@ export class CrowdSystem {
     this.npcSurfers = [];
     this.cavalryTeams = [];
     this.hardcoreNpcs = [];
+    this.securityGuards = [];
+    this.kabekoList = [];
+    this.monkeyList = [];
+    this.frontManagers = [];
+    this.securityArrest = null;
+    this.monkeyRaid = null;
     this.pitRingMesh = null;
     this.instMeta = [];
     this.legsInst = null;
