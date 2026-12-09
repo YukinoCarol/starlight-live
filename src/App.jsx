@@ -1463,6 +1463,13 @@ export default function App() {
           onRecenter={() => engineRef.current?.recenterCamera()}
           onToggleReverse={() => engineRef.current?.toggleReverseView()}
           cameraViewMode={CAMERA_MODES[camModeIdx] || CAMERA_MODES[0]}
+          onSelectCameraViewMode={(modeId) => {
+            const idx = CAMERA_MODES.findIndex((m) => m.id === modeId);
+            if (idx >= 0) {
+              setCamModeIdx(idx);
+              showToast(`🎥 切换机位：${CAMERA_MODES[idx].label}`);
+            }
+          }}
           onCycleCameraViewMode={() => {
             const nextIdx = (camModeIdx + 1) % CAMERA_MODES.length;
             setCamModeIdx(nextIdx);

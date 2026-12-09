@@ -17,7 +17,8 @@ import {
 export const CAMERA_MODES = [
   { id: 'fp', label: '主観' },
   { id: 'tp', label: '三人称' },
-  { id: 'side', label: '侧面' },
+  { id: 'stage_side', label: '舞台侧拍' },
+  { id: 'oshi_pov', label: '自推视角' },
   { id: 'front', label: '正面' },
   { id: 'top', label: '俯瞰' },
   { id: 'overview', label: '全景' },
@@ -136,8 +137,8 @@ export class LiveStageEngine {
     this.scene.add(this.camera);
 
     this.choreographer = new MotionChoreographer();
-    this.leftTrail = new PenlightTrail(18);
-    this.rightTrail = new PenlightTrail(18);
+    this.leftTrail = new PenlightTrail(28);
+    this.rightTrail = new PenlightTrail(28);
     this.scene.add(this.leftTrail.mesh, this.rightTrail.mesh);
     this._tmpTop = new THREE.Vector3();
     this._tmpBot = new THREE.Vector3();
@@ -571,19 +572,25 @@ export class LiveStageEngine {
       ? 0.56
       : actionId === 'ochi_kobushi'
       ? 2.6
+      : actionId === 'rosario' || actionId === 'amaterasu'
+      ? 4.0
+      : actionId === 'thundersnake' || actionId === 'muramasa' || actionId === 'romance'
+      ? 3.8
+      : actionId === 'furicopy' || actionId === 'uo'
+      ? 3.4
+      : actionId === 'oad'
+      ? 3.2
       : longWotagei.includes(actionId)
-      ? 2.2
+      ? 3.6
       : actionId === 'dogeza_kecha'
-      ? 2.6
+      ? 2.8
       : actionId === 'jizo'
       ? 2.4
       : actionId === 'twostep'
-      ? 1.9
-      : actionId === 'uo'
-      ? 2.1
-      : actionId === 'kecha' || actionId === 'clap' || actionId === 'furicopy'
-      ? 1.4
-      : 0.72;
+      ? 2.4
+      : actionId === 'kecha' || actionId === 'clap'
+      ? 1.8
+      : 0.85;
 
     this.actionState = { type: actionId, timer: 0, duration: dur };
 
@@ -760,14 +767,18 @@ export class LiveStageEngine {
         'send_heart',
         'compress',
       ].includes(this.actionState.type);
-    const isRailGrip = this.grippingRail && this.isAtFrontRail() && !this.masai.isAirborne;
+    const isActRunning =
+      this.continuousKobushi ||
+      this.continuousOchisabi ||
+      (this.actionState.type !== 'idle' && this.actionState.timer < this.actionState.duration);
+    const isRailGrip = !isActRunning && this.grippingRail && this.isAtFrontRail() && !this.masai.isAirborne;
     const forceDualWotagei = ['thundersnake', 'rosario', 'amaterasu', 'muramasa', 'romance', 'oad', 'uo'].includes(
       this.actionState.type
     );
 
     this.fpRig.syncStyle(
       showFP,
-      this.penlightOn,
+      this.penlightOn || forceDualWotagei,
       this.dualPenlight || forceDualWotagei,
       isRailGrip,
       bareHands,
@@ -780,7 +791,7 @@ export class LiveStageEngine {
     if (this.playerAvatar) {
       this.playerAvatar.root.visible = this.mode !== 'lobby' && this.cameraMode !== 'fp';
       this.playerAvatar.setPenlightStyle(
-        this.penlightOn && !isRailGrip && !bareHands,
+        (this.penlightOn || forceDualWotagei) && !isRailGrip && !bareHands,
         this.dualPenlight || forceDualWotagei,
         col,
         this.uoFlashTimer > 0
@@ -1302,12 +1313,12 @@ export class LiveStageEngine {
       this.crowdBlocked = false;
     }
 
-    // 自动切机位导演模式（按 2/4/8/16 拍自动切换 引き/TPP/FPP/横/正面/舞台！）
+    // 自动切机位导演模式（包含 舞台侧拍 & 自推视角！）
     if (this.mode === 'live' && this.autoCamBeats > 0 && !this.trackingOshi) {
       const block = Math.floor(exactBeat / this.autoCamBeats);
       if (block !== this.lastAutoCamBlock) {
         this.lastAutoCamBlock = block;
-        const cycle = ['overview', 'tp', 'fp', 'side', 'front', 'performer'];
+        const cycle = ['overview', 'tp', 'fp', 'stage_side', 'oshi_pov', 'front', 'performer'];
         const nextMode = cycle[block % cycle.length];
         if (nextMode !== this.cameraMode) {
           this.cameraMode = nextMode;
@@ -1610,6 +1621,11 @@ export class LiveStageEngine {
     const desiredLook = new THREE.Vector3();
     let useLookAt = true;
 
+    // 自推视角时隐藏本命推自身模型防镜头穿模，其余视角全部恢复可见！
+    this.idols.forEach((idol) => {
+      idol.root.visible = !(this.cameraMode === 'oshi_pov' && idol.member.id === this.oshiId);
+    });
+
     if (this.trackingOshi) {
       desiredPos.copy(eyePos);
       desiredLook.copy(oshiWorldPos);
@@ -1630,14 +1646,30 @@ export class LiveStageEngine {
     } else if (this.cameraMode === 'tp') {
       desiredPos.set(this.playerPos.x + Math.sin(this.playerYaw) * 2.5, this.area.elevation + 2.25 + totalJumpY * 0.35, this.playerPos.z + Math.cos(this.playerYaw) * 2.5);
       desiredLook.set(this.playerPos.x * 0.5, this.venue.stageHeight + 0.95, 0);
-    } else if (this.cameraMode === 'side') {
-      const maxSideX = Math.max(2.2, this.venue.floorWidth * 0.44);
-      desiredPos.set(
-        Math.min(maxSideX, this.playerPos.x + 3.8),
-        Math.min(this.venue.ceilingHeight - 0.55, this.area.elevation + 1.85),
-        this.playerPos.z - 0.5
+    } else if (this.cameraMode === 'stage_side') {
+      // 【舞台侧拍视角】：架设在舞台上手侧翼沿栏杆纵线，清晰同框观测 舞台偶像 + 黑色最前栏杆 + 你的全身マサイ起跳高度与宅艺轮廓！
+      const wingX = Math.min(this.venue.floorWidth * 0.45, Math.max(this.playerPos.x + 3.4, this.venue.stageWidth * 0.36));
+      const sideCamY = Math.min(this.venue.ceilingHeight - 0.6, this.area.elevation + 1.62);
+      const sideCamZ = Math.max(this.frontBarrierBaseZ - 0.25, this.playerPos.z + 0.45);
+      desiredPos.set(wingX, sideCamY, sideCamZ);
+      desiredLook.set(
+        this.playerPos.x - 0.55,
+        this.area.elevation + 1.28 + totalJumpY * 0.45 + Math.max(0, specialY) * 0.45,
+        Math.max(0.2, this.playerPos.z - 0.85)
       );
-      desiredLook.set(this.playerPos.x, this.area.elevation + 1.25 + totalJumpY * 0.3, this.playerPos.z - 1.1);
+    } else if (this.cameraMode === 'oshi_pov') {
+      // 【自推看你的视角（推し目線）】：直接站在你本命推的舞台双眼位置，居高临下穿过星海与栏杆直直看着人群中的你！
+      const oshiX = oshiIdol ? oshiIdol.root.position.x : 0;
+      const oshiY = (oshiIdol ? oshiIdol.root.position.y : this.venue.stageHeight) + 1.46;
+      const oshiZ = (oshiIdol ? oshiIdol.root.position.z : 0.4) + 0.28;
+      const headSwayX = Math.sin(elapsed * 2.4) * 0.04;
+      const headSwayY = Math.abs(Math.sin(elapsed * 4.8)) * 0.03;
+      desiredPos.set(oshiX + headSwayX, Math.min(this.venue.ceilingHeight - 0.45, oshiY + headSwayY), oshiZ);
+      desiredLook.set(
+        this.playerPos.x,
+        this.area.elevation + 1.32 + totalJumpY * 0.55 + Math.max(0, specialY) * 0.55,
+        this.playerPos.z
+      );
     } else if (this.cameraMode === 'front') {
       desiredPos.set(this.playerPos.x * 0.85, Math.min(this.venue.ceilingHeight - 0.55, this.area.elevation + 1.9), Math.max(2.6, this.playerPos.z - 2.6));
       desiredLook.set(this.playerPos.x, this.area.elevation + 1.3 + totalJumpY * 0.3, this.playerPos.z + 1.4);
@@ -1669,23 +1701,27 @@ export class LiveStageEngine {
       }
     }
 
-    // 更新世界矩阵并采样实时荧光棒 3D 光轨残影！
+    // 更新世界矩阵并采样实时荧光棒 3D 光轨残影（第一人称 AND 第三人称/舞台侧拍/自推视角全机位同步绽放光轨！）
     this.camera.updateMatrixWorld(true);
+    if (this.playerAvatar) this.playerAvatar.root.updateMatrixWorld(true);
     const trailCol = this.uoFlashTimer > 0 ? new THREE.Color('#ff7b00') : this.penlightColor;
-    const showLTrail = this.cameraMode === 'fp' && choreo.trailActive && this.fpRig.left.penlight.group.visible;
-    const showRTrail = this.cameraMode === 'fp' && choreo.trailActive && this.fpRig.right.penlight.group.visible;
+    const isFpCam = this.cameraMode === 'fp';
+    const srcLeft = isFpCam ? this.fpRig.left.penlight : this.playerAvatar?.leftArm?.penlight;
+    const srcRight = isFpCam ? this.fpRig.right.penlight : this.playerAvatar?.rightArm?.penlight;
+    const showLTrail = Boolean(choreo.trailActive && srcLeft?.group?.visible);
+    const showRTrail = Boolean(choreo.trailActive && srcRight?.group?.visible);
 
     if (showLTrail) {
-      this.fpRig.left.penlight.tipTop.getWorldPosition(this._tmpTop);
-      this.fpRig.left.penlight.tipBot.getWorldPosition(this._tmpBot);
+      srcLeft.tipTop.getWorldPosition(this._tmpTop);
+      srcLeft.tipBot.getWorldPosition(this._tmpBot);
       this.leftTrail.update(this._tmpTop, this._tmpBot, trailCol, true, choreo.trailIntensity);
     } else {
       this.leftTrail.reset();
     }
 
     if (showRTrail) {
-      this.fpRig.right.penlight.tipTop.getWorldPosition(this._tmpTop);
-      this.fpRig.right.penlight.tipBot.getWorldPosition(this._tmpBot);
+      srcRight.tipTop.getWorldPosition(this._tmpTop);
+      srcRight.tipBot.getWorldPosition(this._tmpBot);
       this.rightTrail.update(this._tmpTop, this._tmpBot, trailCol, true, choreo.trailIntensity);
     } else {
       this.rightTrail.reset();

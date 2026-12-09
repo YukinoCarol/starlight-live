@@ -71,6 +71,7 @@ export default function LiveHUD({
   onRecenter,
   onToggleReverse,
   cameraViewMode,
+  onSelectCameraViewMode,
   onCycleCameraViewMode,
   autoCamPrefs,
   onUpdateAutoCamPrefs,
@@ -763,9 +764,25 @@ export default function LiveHUD({
                     className="hud-chip-btn"
                     style={{ borderColor: '#c084fc', color: '#e9d5ff' }}
                     onClick={onCycleCameraViewMode}
-                    title="循环切换 7 种演出机位视角 (快捷键 C)"
+                    title="循环切换 8 种演出机位视角 (快捷键 C)"
                   >
                     🎥 {cameraViewMode.label}
+                  </button>
+                  <button
+                    className={`hud-chip-btn desktop-only-chip ${cameraViewMode.id === 'stage_side' ? 'active' : ''}`}
+                    style={{ borderColor: '#38bdf8' }}
+                    onClick={() => onSelectCameraViewMode?.('stage_side')}
+                    title="舞台侧拍机位：清晰观测最前栏杆与你的马赛起跳高度、宅艺轮廓！"
+                  >
+                    📐 舞台侧拍
+                  </button>
+                  <button
+                    className={`hud-chip-btn desktop-only-chip ${cameraViewMode.id === 'oshi_pov' ? 'active' : ''}`}
+                    style={{ borderColor: oshiMember.color }}
+                    onClick={() => onSelectCameraViewMode?.('oshi_pov')}
+                    title="自推看你的视角（推し目線）：从舞台上本命推的双眼直看人群中的你！"
+                  >
+                    👁 自推视角
                   </button>
                   <button
                     className="hud-chip-btn"
@@ -1638,6 +1655,18 @@ export default function LiveHUD({
                   ))}
                 </div>
                 <div className="pill-row">
+                  <button
+                    className={`btn btn-sm ${cameraViewMode.id === 'stage_side' ? 'btn-active' : ''}`}
+                    onClick={() => { onSelectCameraViewMode?.('stage_side'); setSettingsOpen(false); }}
+                  >
+                    📐 舞台侧拍(观マサイ)
+                  </button>
+                  <button
+                    className={`btn btn-sm ${cameraViewMode.id === 'oshi_pov' ? 'btn-active' : ''}`}
+                    onClick={() => { onSelectCameraViewMode?.('oshi_pov'); setSettingsOpen(false); }}
+                  >
+                    👁 自推看你视角
+                  </button>
                   <button className="btn btn-sm" onClick={() => { onRecenter(); setSettingsOpen(false); }}>
                     <Crosshair size={13} /> 正面回正
                   </button>

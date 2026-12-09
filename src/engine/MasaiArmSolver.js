@@ -301,7 +301,8 @@ export class MasaiArmSolver {
       masaiState.shodoBow > 0.02 ||
       masaiState.isGrippingRail;
 
-    if (wotageiActive && !masai.leftHandHold && !masai.rightHandHold && !masai.isLeftRaised && !masai.isRightRaised && !masai.armsUp && !masai.sulking) {
+    // 若触发了宅艺大招 / 振りコピ / ケチャ / 落ちサビ / 拳振り下ろし 等编舞，除非玩家正主动按住 F/J/R/U，否则完全交由 MotionChoreographer 驱动！
+    if (wotageiActive && !masai.leftHandHold && !masai.rightHandHold && !masai.isLeftRaised && !masai.isRightRaised && !masai.sulking) {
       return { tookControl: false, pointMask: { left: false, right: false }, openPalmMask: { left: false, right: false } };
     }
     if (!anyManualMasaiHand) {
