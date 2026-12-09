@@ -1,0 +1,1569 @@
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { VENUES, GROUPS, SONGS, ENTRANCE_SES, RES_TYPES, CROWD_SHOUTS, getSongSection } from './data/liveData';
+import { CN_IDOL_GROUPS, matchCnIdolGroupFromSignals } from './data/cnIdolGroupsDb';
+import { HARDCORE_MOVES, HARDCORE_MOVE_IDS } from './engine/HardcoreMoshChoreographer';
+import { LiveStageEngine, CAMERA_MODES } from './engine/LiveStageEngine';
+import { audioEngine } from './engine/AudioSynthEngine';
+import { storage } from './utils/storage';
+import LobbyModal from './components/LobbyModal';
+import EntryModal from './components/EntryModal';
+import LiveHUD from './components/LiveHUD';
+import { TokutenkaiModal, GalleryModal, HistoryModal, GuideModal } from './components/Modals';
+
+export default function App() {
+  const viewportRef = useRef(null);
+  const engineRef = useRef(null);
+  const localMediaElRef = useRef(null);
+  const captureVideoElRef = useRef(null);
+  const captureStreamRef = useRef(null);
+
+  // 全局流程阶段：lobby | entry | se | live | finale | tokutenkai
+  const [phase, setPhase] = useState('lobby');
+  const [activeModal, setActiveModal] = useState(null); // guide | history | chekis | photos
+
+  // 演出核心配置（默认使用真实场馆 上海 MAO + 真实团体 碎夜瑠璃 LapisLazuli + 真实原创曲）
+  const [config, setConfig] = useState({
+    livePreset: 'free',
+    venueId: 'shanghai-mao',
+    areaId: 'floor',
+    groupId: 'cn-lapislazuli',
+    oshiId: 'lps-1',
+    customOshiName: '',
+    penlightColor: '#f43f5e',
+    setlist: ['song-lps-1', 'song-ult-1'],
+    seId: 'se-royal',
+    allowPhoto: true,
+    unrestricted: true,
+    resMode: 'normal', // normal | guaranteed | rare
+    effectIntensity: 1.0,
+    gridCol: 1,
+    gridRow: 0,
+    ticketNumber: 'A-001',
+    localBpm: 165,
+  });
+
+  // 本地导入的 MP3/MP4 媒体 + 外部链接视频 (Bilibili 原生 MP4 / 直链 MP4 / 微博捕获) + 实时标签页捕获直投
+  const [localMedia, setLocalMedia] = useState(null);
+  const [externalVideo, setExternalVideo] = useState(null);
+  const [savedExternalVideos, setSavedExternalVideos] = useState(() => storage.getExternalVideos());
+  const [customIdolGroups, setCustomIdolGroups] = useState(() => storage.getCustomIdolGroups());
+  const [recognizedGroupInfo, setRecognizedGroupInfo] = useState(null);
+  const [tabCaptureActive, setTabCaptureActive] = useState(false);
+  const [videoPaused, setVideoPaused] = useState(false);
+  const [showStageIdols, setShowStageIdols] = useState(true);
+  const [loadingVenueName, setLoadingVenueName] = useState(null);
+
+  // 持久化本地档案
+  const [favorites, setFavorites] = useState(() => storage.getFavorites());
+  const [history, setHistory] = useState(() => storage.getHistory());
+  const [chekis, setChekis] = useState(() => storage.getChekis());
+  const [photos, setPhotos] = useState(() => storage.getPhotos());
+
+  // 演出实时状态
+  const [songIndex, setSongIndex] = useState(0);
+  const [penlightOn, setPenlightOn] = useState(true);
+  const [dualPenlight, setDualPenlight] = useState(false);
+  const [ochisabiOn, setOchisabiOn] = useState(false);
+  const [kobushiOn, setKobushiOn] = useState(false);
+  const [audioSuspended, setAudioSuspended] = useState(false);
+  const [previewingSongId, setPreviewingSongId] = useState(null);
+  const [camModeIdx, setCamModeIdx] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [cameraMode, setCameraMode] = useState(false);
+  const [camParams, setCamParams] = useState({ zoom: 1.0, tracking: false, exposure: 0 });
+  const [flashVisible, setFlashVisible] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [crowdEventLabel, setCrowdEventLabel] = useState(null);
+  const [crowdShouts, setCrowdShouts] = useState([]);
+  const [activeFloorEvent, setActiveFloorEvent] = useState(null); // null | lift | mosh | cavalry | hardcore_pit | circle_cw | circle_ccw | surf
+  const activeFloorEventRef = useRef(activeFloorEvent);
+  activeFloorEventRef.current = activeFloorEvent;
+  const [crowdPrefs, setCrowdPrefs] = useState({ autoNpcEnabled: true, autoLiftEnabled: true, density: 1.0 });
+  const [autoCamPrefs, setAutoCamPrefs] = useState({ beats: 0, smooth: true });
+  const [masaiJumpPower, setMasaiJumpPower] = useState(1.0);
+  const [masaiUi, setMasaiUi] = useState(null);
+  const [controlPrefs, setControlPrefs] = useState({
+    heightOffset: 0,
+    sensitivity: 1.0,
+    shake: 1.0,
+    shortcut1: 'kecha',
+    shortcut2: 'furicopy',
+  });
+
+  // HUD 实时数据
+  const [hudState, setHudState] = useState({
+    score: 0,
+    combo: 0,
+    maxCombo: 0,
+    beatInBar: 0,
+    judge: null,
+    elapsed: 0,
+    duration: 110,
+    section: getSongSection(0, 110),
+    gaze: null,
+    resCount: 0,
+    seRemain: 0,
+  });
+
+  const [activeResBanner, setActiveResBanner] = useState(null);
+  const [chekiSnapshot, setChekiSnapshot] = useState(null);
+  const [lastSummary, setLastSummary] = useState(null);
+
+  // 内部 ref 避免定时器闭包过期
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const configRef = useRef(config);
+  configRef.current = config;
+  const hudRef = useRef(hudState);
+  hudRef.current = hudState;
+  const resCooldownRef = useRef(0);
+  const climaxConfettiFiredRef = useRef(false);
+  const seEndTimeRef = useRef(0);
+  const keysDownRef = useRef(new Set());
+  const pointerLookRef = useRef({ active: false, id: null, x: 0, y: 0 });
+
+  const allGroups = useMemo(
+    () => [...CN_IDOL_GROUPS, ...customIdolGroups],
+    [customIdolGroups]
+  );
+
+  const selectedVenue = VENUES.find((v) => v.id === config.venueId) || VENUES[0];
+  const selectedArea = selectedVenue.areas.find((a) => a.id === config.areaId) || selectedVenue.areas[0];
+  const selectedGroup = allGroups.find((g) => g.id === config.groupId) || allGroups[0];
+  const rawOshi = selectedGroup.members.find((m) => m.id === config.oshiId) || selectedGroup.members[0];
+  const oshiMember = {
+    ...rawOshi,
+    name: config.customOshiName.trim() || rawOshi.name,
+  };
+
+  const activeSetlistSongs = useMemo(() => {
+    if (tabCaptureActive) {
+      return [
+        {
+          id: 'tab-capture-live',
+          title: externalVideo?.title || '浏览器标签页直投 · 真 3D 现场巨幕',
+          bpm: config.localBpm,
+          duration: 3600,
+          callCues: ['B站/微博原画真3D巨幕直投中！', '灯光随原声实时脉冲！', '全力マサイ＆打Call！'],
+        },
+      ];
+    }
+    if (externalVideo) {
+      return [
+        {
+          id: externalVideo.id || 'external-video',
+          title: externalVideo.title,
+          bpm: config.localBpm,
+          duration: externalVideo.duration || 210,
+          callCues: ['中国地偶现场大屏同步中！', '跟着视频原声打Call/マサイ！', '若风控或黑屏可点右上角「捕获标签页投屏」'],
+        },
+      ];
+    }
+    if (localMedia) {
+      return [
+        {
+          id: 'local-custom',
+          title: localMedia.name.replace(/\.[^.]+$/, ''),
+          bpm: config.localBpm,
+          duration: localMedia.duration || 180,
+          callCues: ['自由打Call中!', '跟着节奏挥舞荧光棒!', '高燃时刻 · 全场起跳!'],
+        },
+      ];
+    }
+    return config.setlist.map((id) => SONGS.find((s) => s.id === id) || SONGS[0]);
+  }, [tabCaptureActive, externalVideo, localMedia, config.localBpm, config.setlist]);
+
+  const currentSong = activeSetlistSongs[songIndex] || activeSetlistSongs[0];
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    window.clearTimeout(window.__toastTimer);
+    window.__toastTimer = window.setTimeout(() => setToast(null), 2400);
+  }, []);
+
+  // 全局首次/持续手势音频解锁（解决移动端 Safari / Chrome 浏览器拦截 Web Audio 导致内置歌曲无声的问题！）
+  useEffect(() => {
+    const tryUnlock = () => {
+      audioEngine.unlock();
+      if (audioEngine.getAudioState() === 'running') {
+        setAudioSuspended(false);
+      }
+    };
+    window.addEventListener('pointerdown', tryUnlock, { passive: true });
+    window.addEventListener('touchstart', tryUnlock, { passive: true });
+    window.addEventListener('keydown', tryUnlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', tryUnlock);
+      window.removeEventListener('touchstart', tryUnlock);
+      window.removeEventListener('keydown', tryUnlock);
+    };
+  }, []);
+
+  // 1. 初始化 Three.js 3D 舞台引擎
+  useEffect(() => {
+    if (!viewportRef.current) return;
+    const engine = new LiveStageEngine(viewportRef.current);
+    engineRef.current = engine;
+
+    engine.setAudioProvider(() => {
+      const beat = audioEngine.getBeatInfo();
+      const dur = Math.max(1, hudRef.current.duration || 110);
+      const sec = getSongSection(beat.elapsed, dur);
+      return {
+        energy: audioEngine.isPlaying ? audioEngine.getEnergy() : 0.22,
+        beatPhase: audioEngine.isPlaying ? beat.phase : (performance.now() * 0.002) % 1,
+        exactBeat: audioEngine.isPlaying ? beat.exactBeat : performance.now() * 0.002,
+        isOchisabi: sec.ochisabi,
+        sectionId: sec.id,
+      };
+    });
+
+    engine.setCrowdEventCallback((label) => setCrowdEventLabel(label));
+    engine.onAutoCameraSwitch = (modeId) => {
+      const idx = CAMERA_MODES.findIndex((m) => m.id === modeId);
+      if (idx >= 0) setCamModeIdx(idx);
+    };
+    engine.onVenueLoadingChange = (loading, name) => {
+      setLoadingVenueName(loading ? name || '3D 场馆' : null);
+    };
+
+    return () => {
+      audioEngine.stopAll();
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  // 2. 配置变化时实时重建 3D 舞台预览
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setupConcert({
+      venue: selectedVenue,
+      area: selectedArea,
+      group: selectedGroup,
+      oshiId: rawOshi.id,
+      customOshiName: config.customOshiName.trim(),
+      customOshiColor: rawOshi.color,
+    });
+    engine.setPenlight(penlightOn, config.penlightColor, dualPenlight);
+    engine.setEffectIntensity(config.effectIntensity);
+    engine.setScreenInfo({
+      groupName: selectedGroup.name,
+      songTitle: currentSong.title,
+      sectionLabel: phase === 'live' ? 'LIVE ON AIR' : 'STAGE READY',
+      accent: selectedVenue.accent,
+    });
+  }, [
+    config.venueId,
+    config.areaId,
+    config.groupId,
+    config.customOshiName,
+  ]);
+
+  // 场内切本命推时不重建场景，平滑移动舞台脚底光环与指差し瞄准目标！
+  useEffect(() => {
+    engineRef.current?.setOshiId(config.oshiId);
+  }, [config.oshiId]);
+
+  useEffect(() => {
+    engineRef.current?.setIdolsVisible(showStageIdols);
+  }, [showStageIdols]);
+
+  // 同步特效强度与荧光棒色/双棒模式
+  useEffect(() => {
+    engineRef.current?.setPenlight(penlightOn, config.penlightColor, dualPenlight);
+  }, [penlightOn, config.penlightColor, dualPenlight]);
+
+  useEffect(() => {
+    const mode = CAMERA_MODES[camModeIdx] || CAMERA_MODES[0];
+    engineRef.current?.setCameraMode(mode.id);
+  }, [camModeIdx]);
+
+  useEffect(() => {
+    engineRef.current?.setCrowdSettings({ ...crowdPrefs, unrestricted: config.unrestricted });
+  }, [crowdPrefs, config.unrestricted]);
+
+  // 现场周围观众实时 Call 呐喊氛围弹幕
+  const pushCrowdShout = useCallback((text) => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setCrowdShouts((prev) => [...prev.slice(-2), { id, text }]);
+    window.setTimeout(() => {
+      setCrowdShouts((prev) => prev.filter((s) => s.id !== id));
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (phaseRef.current !== 'live') return;
+      const isOchi = hudRef.current.section?.ochisabi;
+      const pool = isOchi
+        ? CROWD_SHOUTS.ochisabi
+        : configRef.current.unrestricted
+        ? CROWD_SHOUTS.unrestricted
+        : CROWD_SHOUTS.regulated;
+      const raw = pool[Math.floor(Math.random() * pool.length)];
+      pushCrowdShout(raw.replace(/○○/g, oshiMember.name));
+    }, config.unrestricted ? 2600 : 4400);
+    return () => clearInterval(timer);
+  }, [config.unrestricted, oshiMember.name, pushCrowdShout]);
+
+  useEffect(() => {
+    engineRef.current?.setControlPreferences(controlPrefs);
+  }, [controlPrefs]);
+
+  useEffect(() => {
+    engineRef.current?.setAutoCameraConfig(autoCamPrefs);
+  }, [autoCamPrefs]);
+
+  useEffect(() => {
+    engineRef.current?.setMasaiJumpPower(masaiJumpPower);
+  }, [masaiJumpPower]);
+
+  // 绑定 letsmasai 物理回调（起跳计分/音效/人群联动、越栏翻车起哄、栏杆碰撞声）
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    eng.masai.onJumpLaunch = ({ chargeRatio, chain, isRapidHop }) => {
+      audioEngine.playSfx(isRapidHop ? 'rapid_hop' : 'jump');
+      const judge = audioEngine.judgeTiming();
+      const pts = isRapidHop
+        ? Math.round((65 + Math.min(80, chain * 6)) * judge.mult)
+        : Math.round((130 + chargeRatio * 180 + Math.min(160, chain * 20)) * judge.mult);
+      eng.crowdSystem.propagatePlayerAction('masai', eng.playerPos);
+      setHudState((prev) => ({
+        ...prev,
+        score: prev.score + pts,
+        combo: prev.combo + 1,
+        maxCombo: Math.max(prev.maxCombo, prev.combo + 1),
+        judge: {
+          grade: isRapidHop
+            ? `⚡ 小跳 ${chain}連!`
+            : chain >= 3
+            ? `マサイ ${chain}連!!`
+            : chargeRatio >= 0.85
+            ? 'SUPER マサイ!'
+            : judge.grade,
+          color: isRapidHop ? '#3df2ff' : chain >= 3 ? '#c2ff4a' : judge.color,
+          ts: Date.now(),
+        },
+      }));
+    };
+    eng.masai.onFenceFlip = () => {
+      audioEngine.playSfx('flip');
+      eng.crowdSystem.notifyPlayerRes();
+      showToast('💥 初動过猛！直接翻过最前栏杆摔到舞台侧了！！');
+      pushCrowdShout('柵越えしたあああ！！草！！STAFF 回収！！');
+    };
+    eng.masai.onBarrierHit = (kind) => {
+      audioEngine.playSfx(kind);
+    };
+    eng.onKobushiSlam = () => {
+      audioEngine.playSfx('kobushi_slam');
+      setHudState((prev) => ({
+        ...prev,
+        score: prev.score + 160,
+        combo: prev.combo + 1,
+        maxCombo: Math.max(prev.maxCombo, prev.combo + 1),
+        judge: { grade: '👊 拳振り下ろし!!', color: '#f97316', ts: Date.now() },
+      }));
+    };
+    eng.onElbowShove = (shovedCount) => {
+      if (shovedCount > 0) {
+        showToast(`💪 开肘突围！横向推开 ${shovedCount} 名挡路观众！`);
+        pushCrowdShout('うわっ押すなよ！！前へ行くぞ！！💪');
+      } else {
+        showToast('💪 双肘横推开道！（靠近挡路观众时可直接推开）');
+      }
+    };
+  }, [showToast, pushCrowdShout]);
+
+  useEffect(() => {
+    engineRef.current?.setEffectIntensity(config.effectIntensity);
+  }, [config.effectIntensity]);
+
+  // 同步引擎模式
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    if (phase === 'lobby' || phase === 'entry') eng.setMode('lobby');
+    else if (phase === 'se') eng.setMode('se');
+    else if (phase === 'live') eng.setMode('live');
+    else if (phase === 'finale' || phase === 'tokutenkai') eng.setMode('finale');
+  }, [phase]);
+
+  // 触发一次本命推饭撒！
+  const triggerOshiRes = useCallback(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    const isFront = eng.isAtFrontRail();
+    const candidates = RES_TYPES.filter((r) => !r.frontOnly || isFront);
+    const pick = isFront && Math.random() < 0.45
+      ? RES_TYPES.find((r) => r.id === 'crouch')
+      : candidates[Math.floor(Math.random() * candidates.length)];
+
+    eng.triggerResEvent(rawOshi.id, pick);
+    audioEngine.playSfx('res');
+    resCooldownRef.current = configRef.current.resMode === 'guaranteed' ? 9 : 15;
+
+    setHudState((prev) => ({ ...prev, resCount: prev.resCount + 1, score: prev.score + 300 }));
+    setActiveResBanner({
+      memberName: oshiMember.name,
+      type: pick,
+      qteDone: false,
+    });
+    window.clearTimeout(window.__resBannerTimer);
+    window.__resBannerTimer = window.setTimeout(() => setActiveResBanner(null), 5500);
+  }, [rawOshi.id, oshiMember.name]);
+
+  // 绑定注视本命推回调
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    eng.onGazeChange = (gazeInfo) => {
+      setHudState((prev) => ({ ...prev, gaze: gazeInfo }));
+      if (
+        phaseRef.current === 'live' &&
+        gazeInfo.isOshi &&
+        gazeInfo.progress >= 0.99 &&
+        resCooldownRef.current <= 0
+      ) {
+        const mode = configRef.current.resMode;
+        if (mode === 'rare' && Math.random() > 0.4) {
+          resCooldownRef.current = 8;
+        } else {
+          triggerOshiRes();
+        }
+      }
+    };
+  }, [triggerOshiRes]);
+
+  // 开始播放指定索引曲目
+  const startSongAtIndex = useCallback(
+    (idx) => {
+      const song = activeSetlistSongs[idx];
+      if (!song) {
+        finishConcert();
+        return;
+      }
+      setSongIndex(idx);
+      setPhase('live');
+      climaxConfettiFiredRef.current = false;
+
+      if (tabCaptureActive && captureVideoElRef.current && captureStreamRef.current) {
+        engineRef.current?.setLocalVideoElement(captureVideoElRef.current);
+        audioEngine.startStreamAnalyser(captureStreamRef.current, configRef.current.localBpm);
+        setVideoPaused(false);
+      } else if (externalVideo && externalVideo.mode === 'video' && localMediaElRef.current) {
+        engineRef.current?.setLocalVideoElement(localMediaElRef.current);
+        audioEngine.startLocalMedia(localMediaElRef.current, configRef.current.localBpm);
+        setVideoPaused(false);
+      } else if (localMedia && localMediaElRef.current) {
+        const el = localMediaElRef.current;
+        if (localMedia.isVideo) {
+          engineRef.current?.setLocalVideoElement(el);
+        } else {
+          engineRef.current?.setLocalVideoElement(null);
+        }
+        audioEngine.startLocalMedia(el, configRef.current.localBpm);
+        setVideoPaused(false);
+      } else {
+        engineRef.current?.setLocalVideoElement(null);
+        audioEngine.startSynthSong(song);
+        setVideoPaused(false);
+      }
+
+      engineRef.current?.setScreenInfo({
+        groupName: selectedGroup.name,
+        songTitle: song.title,
+        sectionLabel: '前奏 INTRO',
+        callCue: song.callCues?.[0] || '',
+        accent: selectedVenue.accent,
+      });
+
+      setHudState((prev) => ({
+        ...prev,
+        elapsed: 0,
+        duration: song.duration || 110,
+        section: getSongSection(0, song.duration || 110),
+      }));
+    },
+    [activeSetlistSongs, localMedia, externalVideo, tabCaptureActive, selectedGroup.name, selectedVenue.accent]
+  );
+
+  // 终演结算（客电点灯 + 写入演出历史 + 后台预抓拍本命特写）
+  const finishConcert = useCallback(() => {
+    audioEngine.stopAll();
+    setCameraMode(false);
+    engineRef.current?.setCameraPhotoParams({ zoom: 1.0, tracking: false, exposure: 0 });
+    setCamParams({ zoom: 1.0, tracking: false, exposure: 0 });
+
+    const snap = engineRef.current?.captureOshiCloseUp();
+    setChekiSnapshot(snap);
+
+    const now = new Date();
+    const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const summary = {
+      id: `live-${Date.now()}`,
+      venueName: selectedVenue.shortName,
+      groupName: selectedGroup.name,
+      oshiName: oshiMember.name,
+      ticketNumber: configRef.current.ticketNumber,
+      score: hudRef.current.score,
+      maxCombo: hudRef.current.maxCombo,
+      resCount: hudRef.current.resCount,
+      dateStr,
+    };
+    setLastSummary(summary);
+    setHistory(storage.addHistory(summary));
+    setPhase('finale');
+  }, [selectedVenue.shortName, selectedGroup.name, oshiMember.name]);
+
+  // 3. 主节拍与演出进程刷新循环 (12Hz HUD 刷新，不卡顿)
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (resCooldownRef.current > 0) resCooldownRef.current -= 0.1;
+
+      if (phaseRef.current === 'se') {
+        const remain = Math.max(0, (seEndTimeRef.current - performance.now()) / 1000);
+        setHudState((prev) => ({ ...prev, seRemain: remain }));
+        if (remain <= 0) {
+          startSongAtIndex(0);
+        }
+      } else if (phaseRef.current === 'live') {
+        const beat = audioEngine.getBeatInfo();
+        const dur =
+          (localMedia || externalVideo?.mode === 'video') &&
+          localMediaElRef.current?.duration &&
+          Number.isFinite(localMediaElRef.current.duration)
+            ? localMediaElRef.current.duration
+            : currentSong.duration || 110;
+        const sec = getSongSection(beat.elapsed, dur);
+
+        // 终极副歌自动发射一次彩带庆祝！
+        if (sec.id === 'final' && !climaxConfettiFiredRef.current) {
+          climaxConfettiFiredRef.current = true;
+          engineRef.current?.triggerConfetti();
+          audioEngine.playSfx('confetti');
+        }
+
+        // 更新舞台主屏信息
+        const cueList = currentSong.callCues || [];
+        const cueIdx = Math.floor(beat.elapsed / 7) % Math.max(1, cueList.length);
+        engineRef.current?.setScreenInfo({
+          groupName: selectedGroup.name,
+          songTitle: currentSong.title,
+          sectionLabel: sec.label,
+          callCue: cueList[cueIdx] || '',
+          accent: selectedVenue.accent,
+        });
+
+        setHudState((prev) => ({
+          ...prev,
+          beatInBar: beat.beatInBar,
+          elapsed: beat.elapsed,
+          duration: dur,
+          section: sec,
+        }));
+        const mUi = engineRef.current?.getMasaiUiState();
+        if (mUi) setMasaiUi({ ...mUi });
+        const st = audioEngine.getAudioState();
+        setAudioSuspended(st === 'suspended');
+
+        // 歌曲播完自动切下一首或终演
+        if (beat.elapsed >= dur - 0.15) {
+          if (songIndex + 1 < activeSetlistSongs.length) {
+            startSongAtIndex(songIndex + 1);
+          } else {
+            finishConcert();
+          }
+        }
+      }
+    }, 40);
+
+    return () => clearInterval(id);
+  }, [currentSong, songIndex, activeSetlistSongs.length, localMedia, selectedGroup.name, selectedVenue.accent, startSongAtIndex, finishConcert]);
+
+  // 检票入场开始演出
+  const handleStartLive = () => {
+    setPreviewingSongId(null);
+    audioEngine.unlock();
+    setAudioSuspended(audioEngine.getAudioState() === 'suspended');
+    setOchisabiOn(false);
+    setKobushiOn(false);
+    engineRef.current?.toggleOchisabiContinuous(false);
+    engineRef.current?.toggleKobushiContinuous(false);
+    setHudState({
+      score: 0,
+      combo: 0,
+      maxCombo: 0,
+      beatInBar: 0,
+      judge: null,
+      elapsed: 0,
+      duration: currentSong.duration || 110,
+      section: getSongSection(0, 110),
+      gaze: null,
+      resCount: 0,
+      seRemain: 0,
+    });
+    setActiveResBanner(null);
+    engineRef.current?.setGridPosition(config.gridCol, config.gridRow);
+
+    const se = ENTRANCE_SES.find((x) => x.id === config.seId) || ENTRANCE_SES[0];
+    if (se.duration > 0) {
+      setPhase('se');
+      seEndTimeRef.current = performance.now() + se.duration * 1000;
+      audioEngine.playEntranceSE(se.style, se.duration);
+    } else {
+      startSongAtIndex(0);
+    }
+  };
+
+  // 执行一次应援/打Call动作（覆盖全部 19 项精选打Call/宅艺/拳付/开肘 + 内场大招）
+  const handleAction = useCallback(
+    (item) => {
+      if (phaseRef.current !== 'live') return;
+
+      // 落ちサビ・拳振り下ろし（左手握栏 + 右手低频慢跳砸拳）：支持点击切换连续模式！
+      if (item.id === 'ochi_kobushi') {
+        setKobushiOn((v) => {
+          const next = !v;
+          if (next) {
+            setOchisabiOn(false);
+            engineRef.current?.toggleOchisabiContinuous(false);
+            showToast('👊 拳振り下ろし ON！左手握栏 + 右手低频慢跳砸拳（按 H 或再次点击退出）');
+            pushCrowdShout('落ちサビ拳振り下ろし！！ドォン！！ドォン！！👊');
+          } else {
+            showToast('👊 已退出拳振り下ろし');
+          }
+          engineRef.current?.toggleKobushiContinuous(next);
+          return next;
+        });
+        return;
+      }
+
+      if (ochisabiOn && item.id !== 'ochisabi') {
+        setOchisabiOn(false);
+        engineRef.current?.toggleOchisabiContinuous(false);
+      }
+      if (kobushiOn && item.id !== 'ochi_kobushi') {
+        setKobushiOn(false);
+        engineRef.current?.toggleKobushiContinuous(false);
+      }
+
+      const judge = audioEngine.judgeTiming();
+      engineRef.current?.triggerAction(item.id);
+
+      if (['jump', 'oshijump', 'masai', 'dive'].includes(item.id)) {
+        audioEngine.playSfx('jump');
+      } else if (item.id === 'elbow_push') {
+        audioEngine.playSfx('shove');
+      } else if (item.id === 'hardcore_pit' || item.id === 'mosh') {
+        audioEngine.playSfx('pit_roar');
+      } else if (item.id === 'hc_spinkick') {
+        audioEngine.playSfx('kick_whoosh');
+      } else if (HARDCORE_MOVE_IDS.has(item.id)) {
+        audioEngine.playSfx('punch');
+      } else if (item.id === 'uo') {
+        audioEngine.playSfx('uo');
+        showToast('🔥 UO 掰折咔嚓爆闪！周围厄介跟着折大闪！');
+        pushCrowdShout('UO 折ったあああ！！🔥 周囲も続々点火！');
+      } else if (item.id === 'send_heart') {
+        audioEngine.playSfx('qte');
+        showToast(`💖 向 ${oshiMember.name} 送出 ♡ ハート！`);
+        if (resCooldownRef.current <= 0) triggerOshiRes();
+      } else if (item.id === 'kecha') {
+        audioEngine.playSfx('call');
+        pushCrowdShout(`${oshiMember.name}〜〜！！全力ケチャ！！`);
+      } else if (item.id === 'twostep') {
+        audioEngine.playSfx('call');
+        pushCrowdShout('ツーステ来た！横スペース空けろ！！');
+      } else {
+        audioEngine.playSfx('call');
+      }
+
+      // 内场大招与自动机位联动（支持 リフト <-> ダイブ <-> サーフ 无缝连携 + 多组空中骑马战 + 日式ハーコーピット！）
+      if (item.id === 'circle_cw' || item.id === 'circle_ccw') {
+        const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
+        if (overviewIdx >= 0) setCamModeIdx(overviewIdx);
+        setActiveFloorEvent(item.id);
+        showToast(`🌀 全场 85% 观众 ${item.id === 'circle_cw' ? '顺时针' : '逆时针'}高速大开圈！(可点「⚡ ピットでハーコー」进圈打拳！)`);
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 13000);
+      } else if (item.id === 'mosh') {
+        setActiveFloorEvent('mosh');
+        const tpIdx = CAMERA_MODES.findIndex((m) => m.id === 'tp');
+        if (tpIdx >= 0 && camModeIdx === 0) setCamModeIdx(tpIdx);
+        showToast('⚔ Wall of Death 全场大对撞 + 6 组空中騎馬戦爆发！点右上角「騎馬に乗る」升空混战！');
+        pushCrowdShout('壁作れ！！ウォー・オブ・デス＆騎馬戦来いあああ！！⚔');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 12000);
+      } else if (item.id === 'hardcore_pit') {
+        setActiveFloorEvent('hardcore_pit');
+        const tpIdx = CAMERA_MODES.findIndex((m) => m.id === 'tp');
+        if (tpIdx >= 0) setCamModeIdx(tpIdx);
+        showToast('⚡ 日式ハーコーピット (Hardcore Mosh Pit) 开放！按 1~6 或点击上方招式打拳踢腿，周围厄介会不断冲进来乱入！');
+        pushCrowdShout('ピット空けろ！！ハーコー来い！！オイ！オイ！オイ！！⚡');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 24000);
+      } else if (HARDCORE_MOVE_IDS.has(item.id)) {
+        setActiveFloorEvent('hardcore_pit');
+        const hcCnt = engineRef.current?.crowdSystem?.getActiveHardcoreNpcCount?.() || 0;
+        if (item.id === 'hc_windmill') pushCrowdShout(`🌪 ウィンドミル炸裂！！（ピット内 ${hcCnt + 1} 人狂舞中！）`);
+        else if (item.id === 'hc_spinkick') pushCrowdShout('🦵 360° スピンキックやばあああ！！');
+        else if (item.id === 'hc_picking') pushCrowdShout('🪙 ピッキング（捡硬币）キレッキレ！！');
+        else if (item.id === 'hc_floorpunch') pushCrowdShout('💥 フロアパンチ地面揺れてる！！');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 18000);
+      } else if (item.id === 'lift') {
+        const chained = activeFloorEventRef.current === 'surf';
+        setActiveFloorEvent('lift');
+        showToast(chained ? '🙌 冲浪无缝起身 → 直接托举起飞！(可再直接点 ダイブ / サーフ 连携！)' : '🙌 踩背托举固定中！可直接点「ダイブ」或「サーフ」无缝空中连携！');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 8000);
+      } else if (item.id === 'surf') {
+        const chained = activeFloorEventRef.current === 'lift';
+        setActiveFloorEvent('surf');
+        showToast(chained ? '🌊 从托举高空无缝侧翻 → 相对舞台横躺滚海冲浪！' : '🌊 相对舞台横躺滚海冲浪中！(可无缝衔接 リフト / ダイブ！)');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 7000);
+      } else if (item.id === 'dive') {
+        const chained = activeFloorEventRef.current === 'lift' || activeFloorEventRef.current === 'surf';
+        setActiveFloorEvent('surf');
+        showToast(chained ? '↗ 高空直接二次起飞扑跃 → 顺滑扭身横躺滚海冲浪！' : '↗ 飞跃扑入人群 → 顺滑扭身横躺滚海冲浪！');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 6500);
+      } else if (item.id === 'compress') {
+        showToast('💥 人群前压压缩！后排观众正向舞台方向贴近！');
+      } else if (item.id === 'dogeza_kecha') {
+        showToast('🙇 土下座跪地祈祷！极低视角虔诚膜拜！');
+      } else if (['thundersnake', 'rosario', 'amaterasu', 'muramasa', 'romance', 'oad'].includes(item.id)) {
+        showToast(`✨ 触发宅艺大招：${item.label}！`);
+      }
+
+      const gained = Math.round((item.points || 100) * judge.mult);
+      setHudState((prev) => {
+        const nextCombo = prev.combo + 1;
+        return {
+          ...prev,
+          score: prev.score + gained,
+          combo: nextCombo,
+          maxCombo: Math.max(prev.maxCombo, nextCombo),
+          judge: { ...judge, ts: Date.now() },
+        };
+      });
+
+      if (
+        configRef.current.resMode === 'guaranteed' &&
+        (hudRef.current.combo + 1) % 14 === 0 &&
+        resCooldownRef.current <= 0
+      ) {
+        triggerOshiRes();
+      }
+    },
+    [showToast, triggerOshiRes, ochisabiOn, kobushiOn, oshiMember.name, pushCrowdShout]
+  );
+
+  // 统一执行 letsmasai 马赛指令
+  const handleMasaiCommand = useCallback(
+    (cmd, arg) => {
+      const eng = engineRef.current;
+      if (!eng || phaseRef.current !== 'live') return;
+      const m = eng.masai;
+      if (cmd === 'pressJump') m.pressJump();
+      else if (cmd === 'releaseJump') m.releaseJump();
+      else if (cmd === 'releaseJumpCancel') m.cancelJumpPress();
+      else if (cmd === 'startShodo') m.startShodo(arg);
+      else if (cmd === 'setShodoGauge') m.setShodoGauge(arg);
+      else if (cmd === 'releaseShodo') m.releaseShodo();
+      else if (cmd === 'startShodoHold') {
+        eng.isKeyboardShodoHeld = true;
+        m.startShodo(0.05);
+      } else if (cmd === 'releaseShodoHold') {
+        eng.isKeyboardShodoHeld = false;
+        m.releaseShodo();
+      } else if (cmd === 'toggleContinuousLock') {
+        const on = m.toggleContinuousLock();
+        showToast(on ? '🟢 連続マサイ LOCK ON！(Q)' : '连续マサイ OFF');
+      } else if (cmd === 'toggleTateyure') {
+        const on = m.toggleTateyure();
+        showToast(on ? '⚡ 高频小跳マサイ ON！(V · 3.3次/秒 轻快小跳，按 Space 可穿插大跳)' : '小跳マサイ OFF');
+      } else if (cmd === 'setRailRattle') m.setRailRattle(arg);
+      else if (cmd === 'setRailKick') m.setRailKick(arg);
+      else if (cmd === 'toggleArmsUp') m.toggleArmsUp();
+      else if (cmd === 'toggleHandMode') {
+        const mode = m.toggleHandMode();
+        showToast(mode === 'point' ? '👉 手势模式：指差し' : '👋 手势模式：手振り');
+      } else if (cmd === 'toggleRailGrip') {
+        const on = m.toggleRailGrip();
+        showToast(on ? '★ 柵持ち（站立IK扶栏 / 腾空松栏）' : '✦ 柵離し（后退半步自由站立）');
+      } else if (cmd === 'toggleSulking') {
+        const on = m.toggleSulking();
+        showToast(on ? '😢 拗ねる（没拿到 Res，抱膝蹲地）' : '重新站起！');
+      } else if (cmd === 'setLeftHand') m.leftHandHold = Boolean(arg);
+      else if (cmd === 'setRightHand') m.rightHandHold = Boolean(arg);
+      else if (cmd === 'setLeftRaiseHold') m.leftRaiseHold = Boolean(arg);
+      else if (cmd === 'setRightRaiseHold') m.rightRaiseHold = Boolean(arg);
+      else if (cmd === 'toggleLeftRaise') m.leftRaiseToggle = !m.leftRaiseToggle;
+      else if (cmd === 'toggleRightRaise') m.rightRaiseToggle = !m.rightRaiseToggle;
+      const snap = eng.getMasaiUiState();
+      if (snap) setMasaiUi({ ...snap });
+    },
+    [showToast]
+  );
+
+  // 场内按 O 键循环切换目标本命推（1:1 复刻 letsmasai 推し O）
+  const handleCycleOshi = useCallback(() => {
+    const members = selectedGroup.members;
+    if (!members.length) return;
+    const curIdx = members.findIndex((m) => m.id === configRef.current.oshiId);
+    const next = members[(curIdx + 1) % members.length];
+    setConfig((prev) => ({ ...prev, oshiId: next.id, penlightColor: next.color }));
+    showToast(`💖 切换目標推し：${next.name} (${next.colorName})`);
+  }, [selectedGroup.members, showToast]);
+
+  // 键盘操作支持（WASD 纯走路无冲突 + Shift 初動 + Space マサイ + 全套 letsmasai 手势键）
+  useEffect(() => {
+    const syncKeysToMove = () => {
+      const k = keysDownRef.current;
+      const x = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+      const y = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
+      engineRef.current?.setMoveInput(x, y);
+    };
+
+    const onKeyDown = (e) => {
+      if (phaseRef.current !== 'live') return;
+      if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.repeat) return;
+
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) {
+        keysDownRef.current.add(e.code);
+        syncKeysToMove();
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleMasaiCommand('pressJump');
+      } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        e.preventDefault();
+        handleMasaiCommand('startShodoHold');
+      } else if (e.code === 'KeyQ') {
+        handleMasaiCommand('toggleContinuousLock');
+      } else if (e.code === 'KeyV') {
+        handleMasaiCommand('toggleTateyure');
+      } else if (e.code === 'KeyK') {
+        handleMasaiCommand('setRailRattle', true);
+      } else if (e.code === 'KeyE') {
+        handleMasaiCommand('setRailKick', true);
+      } else if (e.code === 'KeyY') {
+        handleMasaiCommand('toggleArmsUp');
+      } else if (e.code === 'KeyG') {
+        handleMasaiCommand('toggleHandMode');
+      } else if (e.code === 'KeyX') {
+        handleMasaiCommand('toggleRailGrip');
+      } else if (e.code === 'KeyZ') {
+        handleMasaiCommand('toggleSulking');
+      } else if (e.code === 'KeyF') {
+        handleMasaiCommand('setLeftHand', true);
+      } else if (e.code === 'KeyJ') {
+        handleMasaiCommand('setRightHand', true);
+      } else if (e.code === 'KeyR') {
+        handleMasaiCommand('setLeftRaiseHold', true);
+      } else if (e.code === 'KeyU') {
+        handleMasaiCommand('setRightRaiseHold', true);
+      } else if (e.code === 'KeyO') {
+        handleCycleOshi();
+      } else if (e.code === 'KeyB') {
+        handleAction({ id: 'elbow_push', label: '开肘推开 / 肘押し', points: 160 });
+      } else if (e.code === 'KeyH') {
+        handleAction({ id: 'ochi_kobushi', label: '落ちサビ拳付', points: 210 });
+      } else if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'].includes(e.code)) {
+        const idx = Number(e.code.replace('Digit', '')) - 1;
+        if (activeFloorEventRef.current === 'hardcore_pit') {
+          const mv = HARDCORE_MOVES[idx];
+          if (mv) handleAction(mv);
+        } else if (idx === 0) {
+          handleAction({ id: 'penlight', label: 'ペンラ振り', points: 100 });
+        } else if (idx === 1) {
+          handleAction({ id: 'ochisabi', label: '落ちサビ', points: 140 });
+        } else if (idx === 2) {
+          handleAction({ id: 'kecha', label: 'ケチャ', points: 150 });
+        } else if (idx === 3) {
+          handleAction({ id: 'furicopy', label: '振りコピ', points: 130 });
+        }
+      } else if (e.code === 'KeyC') {
+        setCamModeIdx((idx) => (idx + 1) % CAMERA_MODES.length);
+      } else if (e.code === 'KeyP' && configRef.current.allowPhoto) {
+        setCameraMode((v) => !v);
+      } else if (e.code === 'Escape') {
+        setCameraMode(false);
+      }
+    };
+
+    const onKeyUp = (e) => {
+      if (keysDownRef.current.has(e.code)) {
+        keysDownRef.current.delete(e.code);
+        syncKeysToMove();
+      }
+      if (e.code === 'Space') handleMasaiCommand('releaseJump');
+      else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') handleMasaiCommand('releaseShodoHold');
+      else if (e.code === 'KeyK') handleMasaiCommand('setRailRattle', false);
+      else if (e.code === 'KeyE') handleMasaiCommand('setRailKick', false);
+      else if (e.code === 'KeyF') handleMasaiCommand('setLeftHand', false);
+      else if (e.code === 'KeyJ') handleMasaiCommand('setRightHand', false);
+      else if (e.code === 'KeyR') handleMasaiCommand('setLeftRaiseHold', false);
+      else if (e.code === 'KeyU') handleMasaiCommand('setRightRaiseHold', false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [handleAction, handleMasaiCommand, handleCycleOshi]);
+
+  // 退出手机直拍时恢复焦距
+  useEffect(() => {
+    if (!cameraMode) {
+      engineRef.current?.setCameraPhotoParams({ zoom: 1.0, tracking: false, exposure: 0 });
+      setCamParams({ zoom: 1.0, tracking: false, exposure: 0 });
+    }
+  }, [cameraMode]);
+
+  // 一键捕获浏览器标签页（B站/微博/抖音/小红书）实时贴到真 3D 舞台大屏（100% 零风控、零黑屏！）
+  const handleStartTabCapture = async () => {
+    try {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        showToast('⚠ 当前浏览器不支持标签页画面捕获，请使用 Chrome / Edge 桌面端');
+        return;
+      }
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 60, max: 60 } },
+        audio: true,
+      });
+      if (captureStreamRef.current) {
+        captureStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+      captureStreamRef.current = stream;
+      const vid = captureVideoElRef.current;
+      if (vid) {
+        vid.srcObject = stream;
+        vid.muted = true; // 原标签页自身已出声，避免双倍回声
+        await vid.play().catch(() => {});
+        engineRef.current?.setLocalVideoElement(vid);
+      }
+      if (phaseRef.current === 'live') {
+        audioEngine.startStreamAnalyser(stream, configRef.current.localBpm);
+      }
+      setTabCaptureActive(true);
+      showToast('🟢 已将标签页实时投射到真 3D 舞台巨幕！（零风控 · 零黑屏！）');
+
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        handleStopTabCapture();
+      });
+    } catch {
+      showToast('已取消标签页捕获');
+    }
+  };
+
+  const handleStopTabCapture = () => {
+    if (captureStreamRef.current) {
+      captureStreamRef.current.getTracks().forEach((t) => t.stop());
+      captureStreamRef.current = null;
+    }
+    if (captureVideoElRef.current) {
+      captureVideoElRef.current.srcObject = null;
+    }
+    setTabCaptureActive(false);
+    engineRef.current?.setLocalVideoElement(null);
+    showToast('已停止标签页直投');
+  };
+
+  // 上传本地 MP3/WAV/MP4
+  const handleUploadLocalMedia = (file) => {
+    if (localMedia?.url) URL.revokeObjectURL(localMedia.url);
+    setExternalVideo(null);
+    const url = URL.createObjectURL(file);
+    const isVideo = file.type.startsWith('video/');
+    setLocalMedia({ url, name: file.name, isVideo, duration: 180 });
+    showToast(`✓ 已载入本地${isVideo ? '视频（原生 3D 巨幕贴图，绝不遮挡舞台偶像）' : '音频'}：${file.name}`);
+  };
+
+  const handleClearLocalMedia = () => {
+    if (localMedia?.url) URL.revokeObjectURL(localMedia.url);
+    setLocalMedia(null);
+    engineRef.current?.setLocalVideoElement(null);
+  };
+
+  // 一键解析并导入外部视频链接（支持完整分享文案 / B站 BV / 微博 / 直链 MP4，永不因风控报错！）
+  const handleImportExternalUrl = async (rawUrl) => {
+    try {
+      let data = null;
+      try {
+        const res = await fetch(`/api/resolve-video?url=${encodeURIComponent(rawUrl)}`);
+        if (res.ok) data = await res.json();
+      } catch {
+        // 静态模式客户端兜底
+      }
+
+      if (!data || !data.ok) {
+        const extracted = rawUrl.match(/https?:\/\/[^\s"'<>]+/i)?.[0] || rawUrl;
+        const bvMatch = rawUrl.match(/BV[0-9A-Za-z]{10}/);
+        const fidMatch = rawUrl.match(/1034:\d+/);
+        if (bvMatch) {
+          const bvid = bvMatch[0];
+          const sourceUrl = `https://www.bilibili.com/video/${bvid}`;
+          data = {
+            ok: true,
+            platform: 'bilibili',
+            mode: 'tab-capture',
+            bvid,
+            title: `B站现场 · ${bvid}`,
+            author: 'Bilibili',
+            duration: 210,
+            embedUrl: sourceUrl,
+            sourceUrl,
+            note: '在线静态版无本地代理：请点「新窗口打开原视频」播放，再用「捕获标签页直投 3D 巨幕」即可原生无遮挡投屏！',
+          };
+        } else if (fidMatch || /weibo\.com|weibo\.cn/i.test(extracted)) {
+          const fid = fidMatch ? fidMatch[0] : '';
+          const clean = fid ? `https://weibo.com/tv/show/${fid}` : extracted;
+          data = {
+            ok: true,
+            platform: 'weibo',
+            mode: 'tab-capture',
+            fid,
+            title: '微博地偶现场视频',
+            author: '微博视频',
+            duration: 210,
+            embedUrl: clean,
+            sourceUrl: clean,
+            note: '微博网页端禁止跨站嵌入，请点「① 新窗口打开微博」后点「② 捕获标签页直投 3D 巨幕」即可原画无遮挡播放！',
+          };
+        } else if (/\.(mp4|webm|ogg)(\?|$)/i.test(extracted)) {
+          data = {
+            ok: true,
+            platform: 'direct',
+            mode: 'video',
+            title: '外部直链视频',
+            author: '直链',
+            duration: 210,
+            embedUrl: `/api/video-proxy?url=${encodeURIComponent(extracted)}`,
+            sourceUrl: extracted,
+          };
+        } else {
+          showToast('⚠ 请输入 B站 BV/分享链接、微博视频链接或 MP4 直链');
+          return false;
+        }
+      }
+
+      const record = { ...data, id: `ext-${Date.now()}` };
+      if (localMedia?.url) URL.revokeObjectURL(localMedia.url);
+      setLocalMedia(null);
+      setExternalVideo(record);
+      setSavedExternalVideos(storage.saveExternalVideo(record));
+
+      // 自动识别链接/标题/B站标签中的中国地偶团体，并同步官方微博成员名单与应援色到 3D 舞台！
+      let matched = matchCnIdolGroupFromSignals(
+        {
+          title: record.title,
+          tags: record.tags || [],
+          rawText: rawUrl,
+          url: record.sourceUrl,
+        },
+        customIdolGroups
+      );
+
+      // 若本地 14 团官博资料库未命中，再尝试用视频标签或【团名】在线检索公开中国偶像资料库
+      if (!matched) {
+        const candidates = [
+          rawUrl.match(/【([^】]{2,20})】/)?.[1],
+          ...(record.tags || []).filter((t) => t.length >= 2 && t.length <= 20 && !/地偶|偶像|live|直拍|饭拍|现场|音乐|舞蹈|女团|舞台/i.test(t)),
+        ].filter(Boolean);
+        for (const cand of candidates.slice(0, 3)) {
+          try {
+            const r = await fetch(`/api/lookup-idol-group?q=${encodeURIComponent(cand)}`);
+            if (r.ok) {
+              const j = await r.json();
+              if (j?.ok && j.group) {
+                setCustomIdolGroups(storage.saveCustomIdolGroup(j.group));
+                matched = { group: j.group, matchedKey: cand };
+                break;
+              }
+            }
+          } catch {
+            // ignore network error
+          }
+        }
+      }
+
+      if (matched?.group) {
+        const g = matched.group;
+        setRecognizedGroupInfo({
+          group: g,
+          matchedKey: matched.matchedKey,
+          tags: record.tags || [],
+        });
+        setConfig((prev) => ({
+          ...prev,
+          groupId: g.id,
+          oshiId: g.members[0]?.id || prev.oshiId,
+          penlightColor: g.members[0]?.color || prev.penlightColor,
+          customOshiName: '',
+        }));
+        showToast(`🎤 已识别团体「${g.name}」(${g.weiboHandle})，已同步 ${g.members.length} 名成员与官方应援色到 3D 舞台！`);
+      } else {
+        setRecognizedGroupInfo({
+          group: null,
+          unmatchedTitle: record.title,
+          tags: record.tags || [],
+        });
+        if (record.mode === 'tab-capture') {
+          showToast('💡 请点「新窗口打开原视频」播放后，点「捕获标签页直投 3D 巨幕」即可原画无遮挡播放！');
+        } else {
+          showToast(`📺 已直连原生 3D 巨幕视频：${record.title}`);
+        }
+      }
+      return true;
+    } catch {
+      showToast('⚠ 链接解析异常，建议直接用「捕获标签页直投 3D 巨幕」全平台通吃！');
+      return false;
+    }
+  };
+
+  const handleApplyWeiboGroup = (group) => {
+    if (!group || !group.members?.length) return;
+    if (group.id.startsWith('cn-custom-')) {
+      setCustomIdolGroups(storage.saveCustomIdolGroup(group));
+    }
+    setRecognizedGroupInfo({ group, matchedKey: group.name, tags: [] });
+    setConfig((prev) => ({
+      ...prev,
+      groupId: group.id,
+      oshiId: group.members[0].id,
+      penlightColor: group.members[0].color,
+      customOshiName: '',
+    }));
+    showToast(`✨ 已将「${group.name}」(${group.members.length}人 · 官方应援色) 同步到 3D 舞台！`);
+  };
+
+  const handleClearExternalVideo = () => {
+    setExternalVideo(null);
+    engineRef.current?.setLocalVideoElement(null);
+  };
+
+  // 场内切换 B站/直链/本地视频暂停与继续
+  const handleToggleStageVideoPlay = () => {
+    const el = localMediaElRef.current;
+    if (!el) return;
+    if (el.paused) {
+      audioEngine.ensureContext();
+      el.play().catch(() => {});
+      setVideoPaused(false);
+    } else {
+      el.pause();
+      setVideoPaused(true);
+    }
+  };
+
+  // 拍摄直拍照片并存入相册
+  const handleTakePhoto = () => {
+    const dataUrl = engineRef.current?.capturePhoto(true);
+    if (!dataUrl) return;
+    audioEngine.playSfx('shutter');
+    setFlashVisible(true);
+    window.setTimeout(() => setFlashVisible(false), 280);
+
+    const now = new Date();
+    const dateStr = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
+    const item = {
+      id: `photo-${Date.now()}`,
+      dataUrl,
+      title: `${selectedGroup.name} · ${camParams.zoom.toFixed(1)}x直拍`,
+      venueName: selectedVenue.shortName,
+      dateStr,
+    };
+    setPhotos(storage.addPhoto(item));
+    showToast('📸 直拍照片已保存至本地相册！');
+  };
+
+  return (
+    <>
+      {/* 隐藏的标签页实时捕获 <video> 元素（实时作为真 3D VideoTexture 贴在舞台主巨幕，绝不遮挡 3D 偶像！） */}
+      <video ref={captureVideoElRef} playsInline muted style={{ display: 'none' }} />
+
+      {/* 隐藏的本地/B站代理/直链音视频元素（原生 WebGL VideoTexture 贴在 3D 舞台大屏，3D 偶像立体站立在前方！） */}
+      {(localMedia || (externalVideo && externalVideo.mode === 'video')) &&
+        ((localMedia ? localMedia.isVideo : true) ? (
+          <video
+            ref={localMediaElRef}
+            src={localMedia ? localMedia.url : externalVideo.embedUrl}
+            playsInline
+            preload="auto"
+            crossOrigin="anonymous"
+            style={{ display: 'none' }}
+            onLoadedMetadata={(e) => {
+              const dur = e.currentTarget.duration;
+              if (dur && Number.isFinite(dur)) {
+                if (localMedia) setLocalMedia((prev) => (prev ? { ...prev, duration: Math.round(dur) } : prev));
+                else setExternalVideo((prev) => (prev ? { ...prev, duration: Math.round(dur) } : prev));
+              }
+            }}
+            onError={() => {
+              showToast('⚠ 视频流载入失败，请点右上角「捕获标签页投屏」无风控直投真 3D 巨幕！');
+            }}
+          />
+        ) : (
+          <audio
+            ref={localMediaElRef}
+            src={localMedia.url}
+            style={{ display: 'none' }}
+            onLoadedMetadata={(e) => {
+              const dur = e.currentTarget.duration;
+              if (dur && Number.isFinite(dur)) {
+                setLocalMedia((prev) => (prev ? { ...prev, duration: Math.round(dur) } : prev));
+              }
+            }}
+          />
+        ))}
+
+      {/* 全屏常驻 3D 舞台画布（支持鼠标/多指触控独立拖拽转头环顾！） */}
+      <div
+        ref={viewportRef}
+        className="stage-viewport"
+        onPointerDown={(e) => {
+          if (phase !== 'live' && phase !== 'se') return;
+          if (pointerLookRef.current.active) return;
+          pointerLookRef.current = { active: true, id: e.pointerId, x: e.clientX, y: e.clientY };
+        }}
+        onPointerMove={(e) => {
+          if (!pointerLookRef.current.active || pointerLookRef.current.id !== e.pointerId) return;
+          const dx = e.clientX - pointerLookRef.current.x;
+          const dy = e.clientY - pointerLookRef.current.y;
+          pointerLookRef.current.x = e.clientX;
+          pointerLookRef.current.y = e.clientY;
+          engineRef.current?.addLookDelta(dx, dy);
+        }}
+        onPointerUp={(e) => {
+          if (pointerLookRef.current.id === e.pointerId) {
+            pointerLookRef.current.active = false;
+            pointerLookRef.current.id = null;
+          }
+        }}
+        onPointerCancel={(e) => {
+          if (pointerLookRef.current.id === e.pointerId) {
+            pointerLookRef.current.active = false;
+            pointerLookRef.current.id = null;
+          }
+        }}
+      />
+
+      {/* 1. 大厅筹备界面 */}
+      {phase === 'lobby' && (
+        <LobbyModal
+          config={config}
+          setConfig={setConfig}
+          favorites={favorites}
+          onToggleFavorite={(sid) => setFavorites(storage.toggleFavorite(sid))}
+          previewingSongId={previewingSongId}
+          onTogglePreviewSong={(song) => {
+            if (previewingSongId === song.id) {
+              audioEngine.stopAll();
+              setPreviewingSongId(null);
+            } else {
+              audioEngine.previewSong(song);
+              setPreviewingSongId(song.id);
+              showToast(`🎵 正在试听：${song.title} (${song.bpm} BPM)`);
+            }
+          }}
+          onOpenEntry={() => {
+            if (previewingSongId) {
+              audioEngine.stopAll();
+              setPreviewingSongId(null);
+            }
+            audioEngine.unlock();
+            setPhase('entry');
+          }}
+          onOpenGuide={() => setActiveModal('guide')}
+          onOpenHistory={() => setActiveModal('history')}
+          onOpenChekis={() => setActiveModal('chekis')}
+          onOpenPhotos={() => setActiveModal('photos')}
+          localMedia={localMedia}
+          onUploadLocalMedia={handleUploadLocalMedia}
+          onClearLocalMedia={handleClearLocalMedia}
+          externalVideo={externalVideo}
+          savedExternalVideos={savedExternalVideos}
+          allGroups={allGroups}
+          customIdolGroups={customIdolGroups}
+          recognizedGroupInfo={recognizedGroupInfo}
+          onApplyWeiboGroup={handleApplyWeiboGroup}
+          onDeleteCustomGroup={(id) => {
+            setCustomIdolGroups(storage.deleteCustomIdolGroup(id));
+            if (config.groupId === id) {
+              setConfig((prev) => ({ ...prev, groupId: GROUPS[0].id, oshiId: GROUPS[0].members[0].id, penlightColor: GROUPS[0].members[0].color }));
+            }
+          }}
+          tabCaptureActive={tabCaptureActive}
+          onStartTabCapture={handleStartTabCapture}
+          onStopTabCapture={handleStopTabCapture}
+          onImportExternalUrl={handleImportExternalUrl}
+          onSelectSavedExternalVideo={(v) => {
+            setLocalMedia(null);
+            // 兼容旧版收藏中遗留的 iframe 记录：若含 bvid 自动升级为原生 3D MP4 代理流！
+            const upgraded =
+              v.mode === 'iframe' && v.bvid
+                ? {
+                    ...v,
+                    mode: 'video',
+                    embedUrl: `/api/video-proxy?bvid=${encodeURIComponent(v.bvid)}&p=${v.page || 1}`,
+                    note: '已自动升级为 B站原生 MP4 流 -> 真 3D 舞台巨幕渲染（绝不遮挡 3D 偶像！）',
+                  }
+                : v;
+            setExternalVideo(upgraded);
+            showToast(`📺 已切换外部视频：${upgraded.title}`);
+          }}
+          onDeleteSavedExternalVideo={(id) => setSavedExternalVideos(storage.deleteExternalVideo(id))}
+          onClearExternalVideo={handleClearExternalVideo}
+          lastSummary={lastSummary}
+        />
+      )}
+
+      {/* 2. 入场站位选择弹窗 */}
+      {phase === 'entry' && (
+        <EntryModal
+          config={config}
+          setConfig={setConfig}
+          onBack={() => setPhase('lobby')}
+          onStartLive={handleStartLive}
+        />
+      )}
+
+      {/* 3. Live 现场界面 (SE / Live / Finale) */}
+      {(phase === 'se' || phase === 'live' || phase === 'finale') && (
+        <LiveHUD
+          phase={phase}
+          config={config}
+          venue={selectedVenue}
+          area={selectedArea}
+          group={selectedGroup}
+          oshiMember={oshiMember}
+          currentSong={currentSong}
+          songIndex={songIndex}
+          totalSongs={activeSetlistSongs.length}
+          hudState={hudState}
+          masaiUi={masaiUi}
+          activeResBanner={activeResBanner}
+          crowdEventLabel={crowdEventLabel}
+          crowdShouts={crowdShouts}
+          activeFloorEvent={activeFloorEvent}
+          onSkipSE={() => startSongAtIndex(0)}
+          onAction={handleAction}
+          onMasaiCommand={handleMasaiCommand}
+          onCycleOshi={handleCycleOshi}
+          hasStageVideo={Boolean((externalVideo && externalVideo.mode === 'video') || localMedia?.isVideo)}
+          videoPaused={videoPaused}
+          onToggleStageVideoPlay={handleToggleStageVideoPlay}
+          showStageIdols={showStageIdols}
+          onToggleStageIdols={() => {
+            setShowStageIdols((v) => {
+              showToast(!v ? '👤 已显示舞台 3D 偶像（立体站立于大屏前方）' : '📺 已隐藏 3D 偶像（纯净观赏大屏现场视频）');
+              return !v;
+            });
+          }}
+          tabCaptureActive={tabCaptureActive}
+          onStartTabCapture={handleStartTabCapture}
+          onStopTabCapture={handleStopTabCapture}
+          autoCamPrefs={autoCamPrefs}
+          onUpdateAutoCamPrefs={(patch) => setAutoCamPrefs((prev) => ({ ...prev, ...patch }))}
+          masaiJumpPower={masaiJumpPower}
+          onChangeMasaiJumpPower={setMasaiJumpPower}
+          ochisabiOn={ochisabiOn}
+          kobushiOn={kobushiOn}
+          audioSuspended={audioSuspended}
+          onUnlockAudio={() => {
+            audioEngine.unlock();
+            setAudioSuspended(false);
+            showToast('🔊 现场音频已恢复播放！');
+          }}
+          onToggleOchisabi={() => {
+            setOchisabiOn((v) => {
+              const next = !v;
+              if (next) {
+                setKobushiOn(false);
+                engineRef.current?.toggleKobushiContinuous(false);
+              }
+              engineRef.current?.toggleOchisabiContinuous(next);
+              showToast(next ? '✦ 降调慢挥摆臂中（再次点击结束）' : '✦ 已退出降调慢挥');
+              return next;
+            });
+          }}
+          onToggleKobushi={() => handleAction({ id: 'ochi_kobushi', label: '落ちサビ拳付', points: 210 })}
+          onCavalryRespond={(role) => {
+            audioEngine.playSfx('pit_roar');
+            if (role === 'ride') {
+              engineRef.current?.triggerAction('cavalry_ride');
+              setActiveFloorEvent('cavalry');
+              const tpIdx = CAMERA_MODES.findIndex((m) => m.id === 'tp');
+              if (tpIdx >= 0 && camModeIdx === 0) setCamModeIdx(tpIdx);
+              showToast('⚔ 升空骑上人墙！与天上 6 组 NPC 騎馬战队正面大混战！(+450)');
+              pushCrowdShout('騎馬戦突撃いいい！！天上 7 騎大乱闘！！⚔');
+              window.clearTimeout(window.__floorEvTimer);
+              window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 9500);
+            } else {
+              engineRef.current?.triggerAction('compress');
+              showToast('🛡 稳稳扛起队友发起骑马冲锋！(+380)');
+              setActiveFloorEvent(null);
+            }
+            setHudState((prev) => ({ ...prev, score: prev.score + (role === 'ride' ? 450 : 380), combo: prev.combo + 2 }));
+          }}
+          onReverseCircle={() => {
+            const nextDir = activeFloorEvent === 'circle_cw' ? 'circle_ccw' : 'circle_cw';
+            setActiveFloorEvent(nextDir);
+            engineRef.current?.setCrowdFormation(nextDir, 10.0);
+            showToast(`⇄ 开圈方向已反转为：${nextDir === 'circle_cw' ? '顺时针 ↻' : '逆时针 ↺'}`);
+          }}
+          onEndFloorEvent={() => {
+            setActiveFloorEvent(null);
+            engineRef.current?.releaseSpecialPose();
+            engineRef.current?.setCrowdFormation('normal', 0);
+            setCamModeIdx(0);
+          }}
+          crowdPrefs={crowdPrefs}
+          onUpdateCrowdPrefs={(patch) => setCrowdPrefs((prev) => ({ ...prev, ...patch }))}
+          controlPrefs={controlPrefs}
+          onUpdateControlPrefs={(patch) => setControlPrefs((prev) => ({ ...prev, ...patch }))}
+          onCameraMotion={(cmId) => {
+            engineRef.current?.triggerCameraMotion(cmId);
+            if (cmId === 'cam_zoomin') {
+              const nextZoom = Math.min(18, camParams.zoom + 2.5);
+              setCamParams((p) => ({ ...p, zoom: nextZoom }));
+              engineRef.current?.setCameraPhotoParams({ zoom: nextZoom });
+            }
+            audioEngine.playSfx('call');
+          }}
+          onQteRespond={(type) => {
+            audioEngine.playSfx('qte');
+            if (type === 'masai') engineRef.current?.triggerAction('masai');
+            else engineRef.current?.triggerAction('penlight');
+            setHudState((prev) => ({
+              ...prev,
+              score: prev.score + (type === 'masai' ? 650 : 500),
+              combo: prev.combo + 3,
+              maxCombo: Math.max(prev.maxCombo, prev.combo + 3),
+            }));
+            setActiveResBanner((prev) => (prev ? { ...prev, qteDone: true } : null));
+          }}
+          onJoystickMove={(x, y) => engineRef.current?.setMoveInput(x, y)}
+          onQuickTeleport={(col, row) => {
+            engineRef.current?.setGridPosition(col, row);
+            showToast('已快速切换至新站位');
+          }}
+          onRecenter={() => engineRef.current?.recenterCamera()}
+          onToggleReverse={() => engineRef.current?.toggleReverseView()}
+          cameraViewMode={CAMERA_MODES[camModeIdx] || CAMERA_MODES[0]}
+          onCycleCameraViewMode={() => {
+            const nextIdx = (camModeIdx + 1) % CAMERA_MODES.length;
+            setCamModeIdx(nextIdx);
+            showToast(`🎥 切换机位：${CAMERA_MODES[nextIdx].label}`);
+          }}
+          dualPenlight={dualPenlight}
+          onToggleDualPenlight={() => {
+            setDualPenlight((v) => {
+              showToast(!v ? '✦ 已开启双持荧光棒模式' : '✦ 已切回单棒应援模式');
+              return !v;
+            });
+          }}
+          onTriggerConfetti={() => {
+            engineRef.current?.triggerConfetti();
+            audioEngine.playSfx('confetti');
+            showToast('🎊 彩带与金银丝已喷射！');
+          }}
+          onSkipSong={() => startSongAtIndex(songIndex + 1)}
+          onFinishShow={finishConcert}
+          onOpenTokutenkai={() => setPhase('tokutenkai')}
+          onBackToLobby={() => {
+            audioEngine.stopAll();
+            setCameraMode(false);
+            setPhase('lobby');
+          }}
+          penlightOn={penlightOn}
+          penlightColor={config.penlightColor}
+          onTogglePenlight={() => setPenlightOn((v) => !v)}
+          onChangePenlightColor={(hex) => setConfig((prev) => ({ ...prev, penlightColor: hex }))}
+          muted={muted}
+          onToggleMute={() => {
+            const next = !muted;
+            setMuted(next);
+            audioEngine.setMuted(next);
+          }}
+          effectIntensity={config.effectIntensity}
+          onChangeEffectIntensity={(val) => setConfig((prev) => ({ ...prev, effectIntensity: val }))}
+          onChangeArea={(areaId) => setConfig((prev) => ({ ...prev, areaId }))}
+          cameraMode={cameraMode}
+          setCameraMode={setCameraMode}
+          camParams={camParams}
+          onUpdateCamParams={(patch) => {
+            const next = { ...camParams, ...patch };
+            setCamParams(next);
+            engineRef.current?.setCameraPhotoParams(next);
+          }}
+          onTakePhoto={handleTakePhoto}
+          photoCount={photos.length}
+        />
+      )}
+
+      {/* 4. 特典会拍立得生成界面 */}
+      {phase === 'tokutenkai' && (
+        <TokutenkaiModal
+          oshiMember={oshiMember}
+          groupName={selectedGroup.name}
+          venueName={selectedVenue.shortName}
+          resCount={hudState.resCount}
+          snapshotUrl={chekiSnapshot}
+          onSaveCheki={(item) => {
+            setChekis(storage.addCheki(item));
+            showToast('💖 限定拍立得切已收入切册！');
+          }}
+          onOpenChekiAlbum={() => setActiveModal('chekis')}
+          onFinish={() => setPhase('lobby')}
+        />
+      )}
+
+      {/* 各类档案与帮助弹窗 */}
+      {activeModal === 'guide' && <GuideModal onClose={() => setActiveModal(null)} />}
+      {activeModal === 'history' && <HistoryModal items={history} onClose={() => setActiveModal(null)} />}
+      {activeModal === 'chekis' && (
+        <GalleryModal
+          title="拍立得切册"
+          subtitle="特典会生成的签名涂鸦拍立得切，支持一键下载高清 PNG 保存至电脑/手机。"
+          items={chekis}
+          onDelete={(id) => setChekis(storage.deleteCheki(id))}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === 'photos' && (
+        <GalleryModal
+          title="现场直拍相册"
+          subtitle="在演出现场使用「摄可直拍」手机拍摄的珍藏画面（最多保留最近 12 张）。"
+          items={photos}
+          onDelete={(id) => setPhotos(storage.deletePhoto(id))}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {/* 快门闪光、场馆加载指示 & 提示条 */}
+      {flashVisible && <div className="camera-flash" />}
+      {loadingVenueName && (
+        <div
+          className="toast-banner"
+          style={{ top: 56, background: 'rgba(15, 23, 42, 0.92)', borderColor: '#38bdf8', color: '#e0f2fe' }}
+        >
+          🏗 正在载入 STARRY 实测 3D 场馆建模：{loadingVenueName}...
+        </div>
+      )}
+      {toast && <div className="toast-banner">{toast}</div>}
+    </>
+  );
+}
