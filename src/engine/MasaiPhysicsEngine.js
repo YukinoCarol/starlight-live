@@ -44,17 +44,21 @@ export class MasaiPhysicsEngine {
     this.tateyure = false; // V / 右滑 JUMP：高频小跳マサイ (~31cm, ~3.3Hz 极速连跳！)
     this.isRapidHopAir = false; // 当前腾空是否属于高频小跳マサイ
 
-    // 初動 & 越栏翻车 (Shift / 上滑 JUMP -> 倒三角 #ig，80% 白线阈值)
+    // 初動 & 撑杆后踢腿 & 精准杆上倒立平衡 (68%~80%) & 越栏翻车 (>80%)
     this.shodoCharging = false;
     this.shodoGauge = 0;
     this.shodoHoldStartMs = 0;
     this.shodoBowTimer = 0;
     this.shodoBowPower = 0;
+    this.handstandActive = false;
+    this.handstandTimer = 0;
+    this.handstandDuration = 3.2;
 
     this.flippedOverFence = false;
     this.flipStartMs = 0;
     this.flipTimer = 0;
     this.flipDuration = 2.2;
+    this.lastAtFrontRail = true;
 
     // 栏杆与状态开关
     this.railGrip = true; // X: ⇄ 柵持ち / 柵離し
@@ -76,6 +80,7 @@ export class MasaiPhysicsEngine {
     // 回调
     this.onJumpLaunch = null;
     this.onFenceFlip = null;
+    this.onHandstandSuccess = null;
     this.onBarrierHit = null;
   }
 
@@ -101,6 +106,8 @@ export class MasaiPhysicsEngine {
       tateyure: this.tateyure,
       shodoCharging: this.shodoCharging,
       shodoGauge: this.shodoGauge,
+      handstandActive: this.handstandActive,
+      handstandRemain: this.handstandTimer,
       flippedOverFence: this.flippedOverFence,
       railGrip: this.railGrip,
       railRattle: this.railRattle,
@@ -117,10 +124,18 @@ export class MasaiPhysicsEngine {
     };
   }
 
-  // ==================== JUMP 输入（零卡顿极速起跳 + 长按助推 + 全程先行入力） ====================
+  // ==================== JUMP 输入（零卡顿极速起跳 + 长按助推 + 全程先行入力 + 倒立提前下杆爆跳） ====================
   pressJump() {
     if (this.flippedOverFence) return;
     if (this.sulking) this.sulking = false;
+
+    if (this.handstandActive) {
+      // 撑杆倒立中按 Space -> 潇洒提前下杆爆跳！
+      this.handstandActive = false;
+      this.handstandTimer = 0;
+      this._takeoff(1.22, true);
+      return;
+    }
 
     if (this.isAirborne) {
       // 空中按 JUMP -> 点亮粉色先行入力 (.pre)，落地瞬间零停顿无缝衔接下一跳！
@@ -163,14 +178,15 @@ export class MasaiPhysicsEngine {
     this.charge = 0;
   }
 
-  // ==================== 初動（Shift 或上滑 JUMP，仅 柵持ち ON 时可用） ====================
+  // ==================== 初動（Shift 或上滑 JUMP：仅最前杆位且柵持ち ON 可用！） ====================
   startShodo(initialRatio = 0.05) {
-    if (this.flippedOverFence || this.isAirborne || !this.railGrip) return;
+    if (this.flippedOverFence || this.isAirborne || this.handstandActive || !this.railGrip || !this.lastAtFrontRail) return false;
     if (this.sulking) this.sulking = false;
     this.cancelJumpPress();
     this.shodoCharging = true;
     this.shodoGauge = Math.max(0, Math.min(1, initialRatio));
     this.shodoHoldStartMs = performance.now();
+    return true;
   }
 
   setShodoGauge(ratio) {
@@ -184,7 +200,8 @@ export class MasaiPhysicsEngine {
     this.shodoCharging = false;
     this.shodoGauge = 0;
 
-    if (val >= 0.8) {
+    if (val >= 0.80) {
+      // 蓄力越过 80% 警戒线 -> 冲力过猛直接翻过最前栏杆！
       this.flippedOverFence = true;
       this.flipStartMs = performance.now();
       this.flipTimer = 0;
@@ -199,9 +216,19 @@ export class MasaiPhysicsEngine {
       this.leftRaiseToggle = false;
       this.rightRaiseToggle = false;
       this.onFenceFlip?.();
+    } else if (val >= 0.64) {
+      // 高难度精准区间 (64% ~ 80%，约 155ms 判定窗口) -> 触发「撑杆倒立保持 3.2 秒」！
+      this.handstandActive = true;
+      this.handstandTimer = this.handstandDuration;
+      this.continuousLock = false;
+      this.tateyure = false;
+      this.preBuffered = false;
+      this.holdingJump = false;
+      this.onHandstandSuccess?.({ gauge: val });
     } else if (val >= 0.08) {
+      // 普通撑杆后踢腿蓄力 -> 蹬腿回甩爆发起跳！
       this.shodoBowTimer = 0.22;
-      this.shodoBowPower = val / 0.8;
+      this.shodoBowPower = val / 0.64;
     }
   }
 
@@ -237,7 +264,7 @@ export class MasaiPhysicsEngine {
   }
 
   setRailRattle(on) {
-    if (this.flippedOverFence || !this.railGrip) {
+    if (this.flippedOverFence || !this.railGrip || !this.lastAtFrontRail) {
       this.railRattle = false;
       return;
     }
@@ -246,7 +273,7 @@ export class MasaiPhysicsEngine {
   }
 
   setRailKick(on) {
-    if (this.flippedOverFence || !this.railGrip) {
+    if (this.flippedOverFence || !this.railGrip || !this.lastAtFrontRail) {
       this.railKick = false;
       return;
     }
@@ -319,6 +346,19 @@ export class MasaiPhysicsEngine {
   }
 
   update({ dt, elapsed, exactBeat, isAtFrontRail, isKeyboardShodoHeld }) {
+    this.lastAtFrontRail = Boolean(isAtFrontRail);
+    if (!isAtFrontRail) {
+      this.railRattle = false;
+      this.railKick = false;
+      if (this.shodoCharging) {
+        this.shodoCharging = false;
+        this.shodoGauge = 0;
+      }
+      if (this.handstandActive) {
+        this.handstandActive = false;
+        this.handstandTimer = 0;
+      }
+    }
     if (this.chainDecayTimer > 0) {
       this.chainDecayTimer -= dt;
       if (this.chainDecayTimer <= 0) this.masaiChain = 0;
@@ -356,21 +396,42 @@ export class MasaiPhysicsEngine {
       }
     }
 
-    // 2. 倒三角初動槽时间戳推进
+    // 2. 倒三角初動槽（1.05/s 节奏，64%~80% 约 155ms 黄金倒立精准区间，既具挑战性又可在键鼠/手机精准打出！）
     if (isKeyboardShodoHeld && this.shodoCharging) {
       const heldSec = Math.max(0, (performance.now() - this.shodoHoldStartMs) / 1000);
       this.shodoGauge = Math.min(1, 0.05 + heldSec * 1.05);
     }
 
     let shodoBow = 0;
-    if (this.shodoBowTimer > 0) {
+    let shodoKickBack = 0;
+    let handstandProgress = 0;
+    let handstandSway = 0;
+
+    if (this.handstandActive) {
+      this.handstandTimer -= dt;
+      const elapsedHs = this.handstandDuration - this.handstandTimer;
+      const enterK = Math.min(1, elapsedHs / 0.22);
+      const exitK = Math.min(1, Math.max(0, this.handstandTimer / 0.28));
+      handstandProgress = Math.min(enterK, exitK);
+      handstandSway = Math.sin(elapsed * 5.2) * 0.075 * handstandProgress;
+      shodoKickBack = handstandProgress;
+      if (this.handstandTimer <= 0) {
+        this.handstandActive = false;
+        this.handstandTimer = 0;
+        this._takeoff(1.22, true);
+      }
+    } else if (this.shodoBowTimer > 0) {
       this.shodoBowTimer -= dt;
-      shodoBow = Math.sin((this.shodoBowTimer / 0.22) * Math.PI) * (0.48 + this.shodoBowPower * 0.65);
+      const p = Math.sin((this.shodoBowTimer / 0.22) * Math.PI);
+      shodoBow = p * (0.48 + this.shodoBowPower * 0.55);
+      shodoKickBack = p * this.shodoBowPower * 0.85;
       if (this.shodoBowTimer <= 0) {
         this._takeoff(Math.min(1.3, 0.9 + this.shodoBowPower * 0.4), true);
       }
     } else if (this.shodoCharging) {
-      shodoBow = this.shodoGauge * 0.92;
+      shodoBow = this.shodoGauge * 0.95;
+      // 撑杆往后踢腿：蓄力超过 15% 即开始撑杆离地、双腿向后上方越踢越高！
+      shodoKickBack = Math.max(0, Math.min(1, (this.shodoGauge - 0.12) / 0.68));
     }
 
     // 3. letsmasai 核心起跳状态机（支持满力大跳 Space/Q 与 V 键高频小跳マサイ！）
@@ -489,6 +550,9 @@ export class MasaiPhysicsEngine {
       apexTuck,
       anklePoint,
       shodoBow,
+      shodoKickBack,
+      handstandProgress,
+      handstandSway,
       tateKnee,
       rattleShake,
       kickPhase,

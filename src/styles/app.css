@@ -663,7 +663,47 @@ textarea {
   100% { transform: translateY(0) scale(1); opacity: 1; }
 }
 
-/* ==================== letsmasai 1:1 复刻控制区 ==================== */
+/* ==================== letsmasai 1:1 复刻控制区 & 动态连携条 ==================== */
+.context-combo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 5px 7px;
+  border-radius: 12px;
+  background: rgba(10, 9, 24, 0.86);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  pointer-events: auto;
+  animation: comboBarIn 0.16s ease-out;
+}
+
+.context-combo-bar.rail-only-bar {
+  border-color: rgba(244, 114, 182, 0.52);
+  background: linear-gradient(135deg, rgba(24, 10, 32, 0.88), rgba(14, 12, 34, 0.88));
+}
+
+.context-combo-bar.combo-chain-bar {
+  border-color: rgba(194, 255, 74, 0.58);
+  background: linear-gradient(135deg, rgba(16, 26, 20, 0.9), rgba(14, 14, 34, 0.9));
+  box-shadow: 0 0 18px rgba(194, 255, 74, 0.22);
+}
+
+.context-combo-bar.sustain-bar {
+  justify-content: space-between;
+  border-color: rgba(74, 222, 128, 0.58);
+  background: rgba(8, 28, 20, 0.88);
+  padding: 4px 9px;
+}
+
+@keyframes comboBarIn {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
 .masai-chips-row {
   display: flex;
   flex-wrap: wrap;
@@ -1112,38 +1152,65 @@ textarea {
     padding: 10px 6px;
   }
 
-  /* 手机端 Live HUD 顶部：左瘦身信息卡 + 右精简核心钮，绝不互相撞车！ */
+  /* 手机端 Live HUD 顶部：左瘦身单行信息卡 + 右精简核心钮，彻底消除信息打架！ */
   .desktop-only-chip,
   .desktop-only-strip,
   .desktop-only-label,
-  .joystick-hint {
+  .joystick-hint,
+  .hud-gaze-box,
+  .hud-crowd-ev-box,
+  .crowd-shouts-layer,
+  .mobile-hide,
+  .kb-key {
     display: none !important;
+  }
+
+  .hud-masai-telemetry {
+    top: 102px !important;
+    font-size: 10.5px !important;
+    padding: 4px 10px !important;
+    max-width: calc(100vw - 16px);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .hud-top-left {
     top: max(8px, env(safe-area-inset-top));
     left: max(8px, env(safe-area-inset-left));
-    max-width: min(192px, 49vw);
-    gap: 4px;
+    max-width: min(190px, 49vw);
+    gap: 3px;
   }
   .hud-top-left .hud-box {
-    padding: 5px 8px;
+    padding: 4px 7px;
     border-radius: 10px;
   }
+  .hud-card-head {
+    margin-bottom: 2px !important;
+  }
+  .hud-song-title {
+    margin-top: 3px !important;
+    font-size: 10.5px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-song-meta {
+    font-size: 9.5px !important;
+  }
   .score-digits {
-    font-size: 15px;
-    letter-spacing: 0.8px;
+    font-size: 14px;
+    letter-spacing: 0.6px;
   }
   .combo-badge {
-    font-size: 10px;
+    font-size: 9.5px;
   }
   .beat-dots {
-    gap: 5px;
-    margin-top: 3px;
+    gap: 4px;
+    margin-top: 2px;
   }
   .beat-dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
   }
   .hud-gaze-box {
     padding: 5px 8px !important;
@@ -1166,8 +1233,8 @@ textarea {
   }
 
   .res-banner {
-    top: 116px;
-    padding: 10px 12px;
+    top: 108px;
+    padding: 8px 10px;
   }
   .crowd-shouts-layer {
     left: 8px;
@@ -1224,18 +1291,37 @@ textarea {
   }
 
   .floor-special-row {
-    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
     gap: 3px;
   }
   .floor-special-row .action-btn {
-    padding: 6px 2px !important;
-    font-size: 9.5px !important;
+    padding: 7px 2px !important;
+    font-size: 10px !important;
     border-radius: 9px;
     white-space: nowrap;
     overflow: hidden;
   }
   .floor-special-row .action-btn span:last-child {
     display: none;
+  }
+
+  /* 动态连携条 / 杆位专属动作条：隐藏键盘快捷键后缀后 5 键完美单行平铺，零裁切！ */
+  .context-combo-bar {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    overflow-x: auto;
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 4px 4px;
+    gap: 3px;
+    border-radius: 10px;
+  }
+  .context-combo-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .context-combo-bar.sustain-bar {
+    justify-content: space-between;
   }
 
   .quick-cheer-row {
@@ -1253,16 +1339,16 @@ textarea {
     font-size: 8px !important;
   }
 
-  /* 马赛状态 Chip 排在手机端改为单行横向滑动，严格裁切在容器内绝不溢出！ */
+  /* 马赛工具行：隐藏快捷键字母后 5 键完美等宽/贴合铺满 282px，零溢出零裁切！ */
   .masai-chips-row {
     flex-wrap: nowrap;
-    justify-content: flex-start;
+    justify-content: space-between;
     overflow-x: auto;
     max-width: 100%;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    padding-bottom: 2px;
-    gap: 4px;
+    padding-bottom: 1px;
+    gap: 3px;
     pointer-events: auto;
   }
   .masai-chips-row::-webkit-scrollbar {
@@ -1270,8 +1356,9 @@ textarea {
   }
   .masai-chip {
     flex-shrink: 0;
-    padding: 4px 7px;
-    font-size: 10px;
+    padding: 4px 5px;
+    font-size: 9.5px;
+    letter-spacing: -0.2px;
   }
 
   .masai-big-dock {
@@ -1328,7 +1415,8 @@ textarea {
   .desktop-only-chip,
   .desktop-only-strip,
   .joystick-hint,
-  .hud-gaze-box {
+  .hud-gaze-box,
+  .hud-crowd-ev-box {
     display: none !important;
   }
   .hud-top-left {
@@ -1364,10 +1452,13 @@ textarea {
     max-width: min(360px, 56vw);
     gap: 4px;
   }
+  .context-combo-bar,
   .masai-chips-row {
     flex-wrap: nowrap;
+    justify-content: flex-start;
     overflow-x: auto;
     pointer-events: auto;
+    scrollbar-width: none;
   }
   .masai-hand-pad {
     padding: 6px 4px;

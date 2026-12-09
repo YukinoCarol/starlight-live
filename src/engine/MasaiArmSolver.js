@@ -63,6 +63,7 @@ export class MasaiArmSolver {
     const held = isLeft ? masai.leftHandHold : masai.rightHandHold;
 
     if (masai.sulking) return 'sulk';
+    if (masaiState.handstandProgress > 0.05) return 'handstand';
     if (masaiState.shodoBow > 0.03) return 'shodo';
 
     // Priority 1: 振り上げ (R / U) — 随时直举过顶，覆盖 Y 与 G！
@@ -237,16 +238,22 @@ export class MasaiArmSolver {
         wrz: 0,
       };
       lambda = 24;
+    } else if (mode === 'handstand') {
+      // 【撑杆倒立保持】：双臂过顶笔直撑死在 1.12m 栏杆上，稳稳托起整个倒立身躯！
+      avTarget = { sx: 3.05, sy: 0, sz: side * 0.12, ex: 0.06 };
+      fpTarget = { x: side * 0.28, y: -0.18, z: -0.48, rx: -0.45, ry: 0, rz: -side * 0.08, wrx: 0.35, wrz: 0 };
+      lambda = 26;
     } else if (mode === 'shodo') {
-      // 【初動】：双臂自然向后甩起蓄势！
+      // 【初動撑杆后踢腿】：双臂牢牢撑直前按在 1.12m 金属栏杆上发力，支撑双腿向后踢离地面！
+      const kb = masaiState.shodoKickBack || 0;
       avTarget = {
-        sx: -0.75 * masaiState.shodoBow,
+        sx: 1.55 + kb * 1.35, // 随着身体倒倾，双臂顺势保持直撑栏杆！
         sy: 0,
-        sz: side * 0.28,
-        ex: 0.35,
+        sz: side * 0.08,
+        ex: 0.12,
       };
-      fpTarget = { x: side * 0.36, y: -0.54, z: -0.28, rx: -0.5, ry: 0, rz: 0, wrx: 0, wrz: 0 };
-      lambda = 22;
+      fpTarget = { x: side * 0.28, y: -0.34 + kb * 0.14, z: -0.52, rx: -0.38, ry: 0, rz: -side * 0.06, wrx: 0.3, wrz: 0 };
+      lambda = 26;
     } else if (mode === 'sulk') {
       // 【拗ねる】：双手抱膝蜷缩！
       avTarget = { sx: 0.92, sy: 0, sz: -side * 0.32, ex: 1.25 };
@@ -299,10 +306,10 @@ export class MasaiArmSolver {
       masaiState.isAirborne ||
       masaiState.squatAmount > 0.05 ||
       masaiState.shodoBow > 0.02 ||
+      masaiState.handstandProgress > 0.02 ||
       masaiState.isGrippingRail;
 
-    // 若触发了宅艺大招 / 振りコピ / ケチャ / 落ちサビ / 拳振り下ろし 等编舞，除非玩家正主动按住 F/J/R/U，否则完全交由 MotionChoreographer 驱动！
-    if (wotageiActive && !masai.leftHandHold && !masai.rightHandHold && !masai.isLeftRaised && !masai.isRightRaised && !masai.sulking) {
+    if (wotageiActive && !masai.leftHandHold && !masai.rightHandHold && !masai.isLeftRaised && !masai.isRightRaised && !masai.sulking && !masai.shodoCharging && !masai.handstandActive) {
       return { tookControl: false, pointMask: { left: false, right: false }, openPalmMask: { left: false, right: false } };
     }
     if (!anyManualMasaiHand) {
@@ -361,7 +368,8 @@ export class MasaiArmSolver {
     // 躯干前倾 + “送肩扭转”（单手指差し时肩膀顺势向前送 8°~12°，极具真实痛快感！）
     let targetTorsoX = masaiState.isGrippingRail && !masaiState.isAirborne ? -0.16 : -0.05;
     if (masaiState.squatAmount > 0.05) targetTorsoX = -0.18 - masaiState.squatAmount * 0.24; // 下蹲前倾 22°
-    if (masaiState.shodoBow > 0.02) targetTorsoX = -masaiState.shodoBow * 0.95;
+    if (masaiState.shodoBow > 0.02) targetTorsoX = -masaiState.shodoBow * 0.45;
+    if (masaiState.handstandProgress > 0.02) targetTorsoX = 0.08;
     if (masai.sulking) targetTorsoX = -0.52;
 
     let targetTorsoY = 0;

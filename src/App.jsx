@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { VENUES, GROUPS, SONGS, ENTRANCE_SES, RES_TYPES, CROWD_SHOUTS, getSongSection } from './data/liveData';
+import { VENUES, GROUPS, SONGS, ENTRANCE_SES, RES_TYPES, CROWD_SHOUTS, SUSTAINED_MOTION_IDS, getSongSection } from './data/liveData';
 import { CN_IDOL_GROUPS, matchCnIdolGroupFromSignals } from './data/cnIdolGroupsDb';
 import { HARDCORE_MOVES, HARDCORE_MOVE_IDS } from './engine/HardcoreMoshChoreographer';
 import { LiveStageEngine, CAMERA_MODES } from './engine/LiveStageEngine';
@@ -63,8 +63,9 @@ export default function App() {
   const [songIndex, setSongIndex] = useState(0);
   const [penlightOn, setPenlightOn] = useState(true);
   const [dualPenlight, setDualPenlight] = useState(false);
-  const [ochisabiOn, setOchisabiOn] = useState(false);
-  const [kobushiOn, setKobushiOn] = useState(false);
+  const [sustainedMotion, setSustainedMotion] = useState(null); // 01王道应援与落ちサビ保持态（点击保持、再点取消！）
+  const sustainedMotionRef = useRef(sustainedMotion);
+  sustainedMotionRef.current = sustainedMotion;
   const [audioSuspended, setAudioSuspended] = useState(false);
   const [previewingSongId, setPreviewingSongId] = useState(null);
   const [camModeIdx, setCamModeIdx] = useState(0);
@@ -352,8 +353,21 @@ export default function App() {
     eng.masai.onFenceFlip = () => {
       audioEngine.playSfx('flip');
       eng.crowdSystem.notifyPlayerRes();
-      showToast('💥 初動过猛！直接翻过最前栏杆摔到舞台侧了！！');
+      showToast('💥 初動蓄力过猛(>80%)！直接翻过最前栏杆摔到舞台侧了！！');
       pushCrowdShout('柵越えしたあああ！！草！！STAFF 回収！！');
+    };
+    eng.masai.onHandstandSuccess = () => {
+      audioEngine.playSfx('handstand');
+      eng.crowdSystem.notifyPlayerRes();
+      showToast('🤸 神级卡点！最前杆上撑杆倒立保持 3.2 秒！（按 Space 可提前跃起下杆）');
+      pushCrowdShout('柵の上で逆立ちしたあああ！！神業！！🤸');
+      setHudState((prev) => ({
+        ...prev,
+        score: prev.score + 800,
+        combo: prev.combo + 3,
+        maxCombo: Math.max(prev.maxCombo, prev.combo + 3),
+        judge: { grade: '🤸 杆上倒立バランス!!', color: '#facc15', ts: Date.now() },
+      }));
     };
     eng.masai.onBarrierHit = (kind) => {
       audioEngine.playSfx(kind);
@@ -589,10 +603,8 @@ export default function App() {
     setPreviewingSongId(null);
     audioEngine.unlock();
     setAudioSuspended(audioEngine.getAudioState() === 'suspended');
-    setOchisabiOn(false);
-    setKobushiOn(false);
-    engineRef.current?.toggleOchisabiContinuous(false);
-    engineRef.current?.toggleKobushiContinuous(false);
+    setSustainedMotion(null);
+    engineRef.current?.setSustainedMotion(null);
     setHudState({
       score: 0,
       combo: 0,
@@ -619,36 +631,58 @@ export default function App() {
     }
   };
 
-  // 执行一次应援/打Call动作（覆盖全部 19 项精选打Call/宅艺/拳付/开肘 + 内场大招）
+  // 执行一次应援/打Call动作（01 分类王道应援与落ちサビ支持「点击保持，再点取消」！）
   const handleAction = useCallback(
     (item) => {
       if (phaseRef.current !== 'live') return;
 
-      // 落ちサビ・拳振り下ろし（左手握栏 + 右手低频慢跳砸拳）：支持点击切换连续模式！
-      if (item.id === 'ochi_kobushi') {
-        setKobushiOn((v) => {
-          const next = !v;
-          if (next) {
-            setOchisabiOn(false);
-            engineRef.current?.toggleOchisabiContinuous(false);
-            showToast('👊 拳振り下ろし ON！左手握栏 + 右手低频慢跳砸拳（按 H 或再次点击退出）');
-            pushCrowdShout('落ちサビ拳振り下ろし！！ドォン！！ドォン！！👊');
-          } else {
-            showToast('👊 已退出拳振り下ろし');
-          }
-          engineRef.current?.toggleKobushiContinuous(next);
-          return next;
+      // 01 分类王道应援与落ちサビ：点击开启持续保持，再次点击同一项取消！
+      if (SUSTAINED_MOTION_IDS.has(item.id)) {
+        const isSame = sustainedMotionRef.current === item.id;
+        if (isSame) {
+          setSustainedMotion(null);
+          engineRef.current?.setSustainedMotion(null);
+          showToast(`✦ 已取消保持：${item.label}`);
+          return;
+        }
+        setSustainedMotion(item.id);
+        engineRef.current?.setSustainedMotion(item.id);
+
+        if (item.id === 'send_heart') {
+          audioEngine.playSfx('qte');
+          showToast(`💖 持续向 ${oshiMember.name} 比心保持中（再次点击取消）`);
+          if (resCooldownRef.current <= 0) triggerOshiRes();
+        } else if (item.id === 'ochi_kobushi') {
+          audioEngine.playSfx('kobushi_slam');
+          showToast('👊 拳振り下ろし保持中！左手握栏 + 右手低频慢跳砸拳（再点或按 H 取消）');
+          pushCrowdShout('落ちサビ拳振り下ろし！！ドォン！！ドォン！！👊');
+        } else if (item.id === 'kecha' || item.id === 'dogeza_kecha') {
+          audioEngine.playSfx('call');
+          showToast(`🙏 ${item.label} 持续保持中（再次点击取消）`);
+          pushCrowdShout(`${oshiMember.name}〜〜！！全力ケチャ！！`);
+        } else {
+          audioEngine.playSfx('call');
+          showToast(`✦ ${item.label} 持续保持中（再次点击取消）`);
+        }
+
+        const judge = audioEngine.judgeTiming();
+        setHudState((prev) => {
+          const nextCombo = prev.combo + 1;
+          return {
+            ...prev,
+            score: prev.score + Math.round((item.points || 140) * judge.mult),
+            combo: nextCombo,
+            maxCombo: Math.max(prev.maxCombo, nextCombo),
+            judge: { ...judge, ts: Date.now() },
+          };
         });
         return;
       }
 
-      if (ochisabiOn && item.id !== 'ochisabi') {
-        setOchisabiOn(false);
-        engineRef.current?.toggleOchisabiContinuous(false);
-      }
-      if (kobushiOn && item.id !== 'ochi_kobushi') {
-        setKobushiOn(false);
-        engineRef.current?.toggleKobushiContinuous(false);
+      // 触发一次性招式/大招时自动退出当前保持态
+      if (sustainedMotionRef.current) {
+        setSustainedMotion(null);
+        engineRef.current?.setSustainedMotion(null);
       }
 
       const judge = audioEngine.judgeTiming();
@@ -761,7 +795,7 @@ export default function App() {
         triggerOshiRes();
       }
     },
-    [showToast, triggerOshiRes, ochisabiOn, kobushiOn, oshiMember.name, pushCrowdShout]
+    [showToast, triggerOshiRes, oshiMember.name, pushCrowdShout]
   );
 
   // 统一执行 letsmasai 马赛指令
@@ -773,10 +807,19 @@ export default function App() {
       if (cmd === 'pressJump') m.pressJump();
       else if (cmd === 'releaseJump') m.releaseJump();
       else if (cmd === 'releaseJumpCancel') m.cancelJumpPress();
-      else if (cmd === 'startShodo') m.startShodo(arg);
-      else if (cmd === 'setShodoGauge') m.setShodoGauge(arg);
+      else if (cmd === 'startShodo') {
+        if (!eng.isAtFrontRail()) {
+          showToast('⚠ 需走到最前栏杆前才能触发「初動」撑杆踢腿与倒立！');
+          return;
+        }
+        m.startShodo(arg);
+      } else if (cmd === 'setShodoGauge') m.setShodoGauge(arg);
       else if (cmd === 'releaseShodo') m.releaseShodo();
       else if (cmd === 'startShodoHold') {
+        if (!eng.isAtFrontRail()) {
+          showToast('⚠ 需走到最前栏杆前才能触发「初動」撑杆踢腿与倒立！');
+          return;
+        }
         eng.isKeyboardShodoHeld = true;
         m.startShodo(0.05);
       } else if (cmd === 'releaseShodoHold') {
@@ -788,13 +831,21 @@ export default function App() {
       } else if (cmd === 'toggleTateyure') {
         const on = m.toggleTateyure();
         showToast(on ? '⚡ 高频小跳マサイ ON！(V · 3.3次/秒 轻快小跳，按 Space 可穿插大跳)' : '小跳マサイ OFF');
-      } else if (cmd === 'setRailRattle') m.setRailRattle(arg);
-      else if (cmd === 'setRailKick') m.setRailKick(arg);
-      else if (cmd === 'toggleArmsUp') m.toggleArmsUp();
+      } else if (cmd === 'setRailRattle') {
+        if (arg && !eng.isAtFrontRail()) return;
+        m.setRailRattle(arg);
+      } else if (cmd === 'setRailKick') {
+        if (arg && !eng.isAtFrontRail()) return;
+        m.setRailKick(arg);
+      } else if (cmd === 'toggleArmsUp') m.toggleArmsUp();
       else if (cmd === 'toggleHandMode') {
         const mode = m.toggleHandMode();
         showToast(mode === 'point' ? '👉 手势模式：指差し' : '👋 手势模式：手振り');
       } else if (cmd === 'toggleRailGrip') {
+        if (!eng.isAtFrontRail()) {
+          showToast('⚠ 走到最前栏杆前才能切 柵持ち/柵離し');
+          return;
+        }
         const on = m.toggleRailGrip();
         showToast(on ? '★ 柵持ち（站立IK扶栏 / 腾空松栏）' : '✦ 柵離し（后退半步自由站立）');
       } else if (cmd === 'toggleSulking') {
@@ -1379,27 +1430,22 @@ export default function App() {
           onUpdateAutoCamPrefs={(patch) => setAutoCamPrefs((prev) => ({ ...prev, ...patch }))}
           masaiJumpPower={masaiJumpPower}
           onChangeMasaiJumpPower={setMasaiJumpPower}
-          ochisabiOn={ochisabiOn}
-          kobushiOn={kobushiOn}
+          sustainedMotion={sustainedMotion}
+          onCancelSustainedMotion={() => {
+            setSustainedMotion(null);
+            engineRef.current?.setSustainedMotion(null);
+            showToast('✦ 已取消当前保持动作');
+          }}
+          ochisabiOn={sustainedMotion === 'ochisabi'}
+          kobushiOn={sustainedMotion === 'ochi_kobushi'}
           audioSuspended={audioSuspended}
           onUnlockAudio={() => {
             audioEngine.unlock();
             setAudioSuspended(false);
             showToast('🔊 现场音频已恢复播放！');
           }}
-          onToggleOchisabi={() => {
-            setOchisabiOn((v) => {
-              const next = !v;
-              if (next) {
-                setKobushiOn(false);
-                engineRef.current?.toggleKobushiContinuous(false);
-              }
-              engineRef.current?.toggleOchisabiContinuous(next);
-              showToast(next ? '✦ 降调慢挥摆臂中（再次点击结束）' : '✦ 已退出降调慢挥');
-              return next;
-            });
-          }}
-          onToggleKobushi={() => handleAction({ id: 'ochi_kobushi', label: '落ちサビ拳付', points: 210 })}
+          onToggleOchisabi={() => handleAction({ id: 'ochisabi', label: '✦ 落ちサビ慢挥', points: 140 })}
+          onToggleKobushi={() => handleAction({ id: 'ochi_kobushi', label: '👊 拳振り下ろし', points: 210 })}
           onCavalryRespond={(role) => {
             audioEngine.playSfx('pit_roar');
             if (role === 'ride') {

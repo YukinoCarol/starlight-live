@@ -627,17 +627,28 @@ export const ENTRANCE_SES = [
   { id: 'se-none', name: '跳过 SE（直接开演）', duration: 0, style: 'none' },
 ];
 
+export const SUSTAINED_MOTION_IDS = new Set([
+  'ochi_kobushi',
+  'ochisabi',
+  'kecha',
+  'dogeza_kecha',
+  'send_heart',
+  'furicopy',
+  'clap',
+]);
+
 export const MOTION_CATEGORIES = [
   {
     id: 'cheer_ochi',
-    title: '01｜王道応援・落ちサビ (6)',
+    title: '01｜王道応援・落ちサビ（点击保持 · 再点取消）',
     items: [
-      { id: 'ochi_kobushi', label: '👊 拳振り下ろし', sub: '落ちサビ左手握栏 + 右手低频慢跳砸拳', requiresFloor: false, requiresUnrestricted: false, points: 210 },
-      { id: 'kecha', label: 'ケチャ / Kecha', sub: '前倾裸手交替虔诚捧向本命', requiresFloor: false, requiresUnrestricted: false, points: 150 },
-      { id: 'dogeza_kecha', label: '土下座ケチャ', sub: '跪地超低机位虔诚祈祷', requiresFloor: true, requiresUnrestricted: false, points: 240 },
-      { id: 'send_heart', label: '♡ ハートを送る', sub: '双手比心 · 触发确定饭撒 Res', requiresFloor: false, requiresUnrestricted: false, points: 180 },
-      { id: 'furicopy', label: '振りコピ', sub: '四拍同步偶像甜美翻跳编舞', requiresFloor: false, requiresUnrestricted: false, points: 150 },
-      { id: 'clap', label: 'PPPH クラップ', sub: '三连快拍 + 高举欢呼击掌', requiresFloor: false, requiresUnrestricted: false, points: 130 },
+      { id: 'ochi_kobushi', label: '👊 拳振り下ろし', sub: '左手握栏 + 右手低频慢跳砸拳', sustain: true, requiresFloor: false, requiresUnrestricted: false, points: 210 },
+      { id: 'ochisabi', label: '✦ 落ちサビ慢挥', sub: '高举过顶慢速大彩虹横扫', sustain: true, requiresFloor: false, requiresUnrestricted: false, points: 140 },
+      { id: 'kecha', label: 'ケチャ / Kecha', sub: '前倾裸手交替虔诚捧向本命', sustain: true, requiresFloor: false, requiresUnrestricted: false, points: 150 },
+      { id: 'dogeza_kecha', label: '土下座ケチャ', sub: '跪地超低机位虔诚祈祷', sustain: true, requiresFloor: true, requiresUnrestricted: false, points: 240 },
+      { id: 'send_heart', label: '♡ ハートを送る', sub: '持续双手比心 · 触发确定 Res', sustain: true, requiresFloor: false, requiresUnrestricted: false, points: 180 },
+      { id: 'furicopy', label: '振りコピ', sub: '循环 4 段 8 拍偶像编舞翻跳', sustain: true, requiresFloor: false, requiresUnrestricted: false, points: 150 },
+      { id: 'clap', label: 'PPPH クラップ', sub: '循环三连击掌 + 高举欢呼', sustain: true, requiresFloor: false, requiresUnrestricted: false, points: 130 },
     ],
   },
   {
@@ -655,12 +666,13 @@ export const MOTION_CATEGORIES = [
   },
   {
     id: 'floor_wild',
-    title: '03｜フロア突围・内场整活 (6)',
+    title: '03｜フロア突围・内场整活 (7)',
     items: [
+      { id: 'lift', label: '🙌 リフト / Lift', sub: '踩背托举起飞（可接ダイブ/サーフ）', requiresFloor: true, requiresUnrestricted: true, points: 300 },
       { id: 'elbow_push', label: '💪 开肘推开 / 肘押し', sub: '双肘横推冲开挡路观众 (B)', requiresFloor: true, requiresUnrestricted: false, points: 160 },
       { id: 'twostep', label: 'ツーステ / Two-Step', sub: '左右交叉滑步踢踏带动全场', requiresFloor: true, requiresUnrestricted: false, points: 185 },
       { id: 'oshijump', label: '推しジャン', sub: '推唱段单发超高直跳伸臂', requiresFloor: false, requiresUnrestricted: false, points: 195 },
-      { id: 'circle_cw', label: 'サークル开圈 ↻', sub: '全内场 85% 高速开圈(可逆转)', requiresFloor: true, requiresUnrestricted: true, points: 280 },
+      { id: 'circle_cw', label: 'サークル开圈 ↻', sub: '全内场 85% 高速开圈(可接ハーコー)', requiresFloor: true, requiresUnrestricted: true, points: 280 },
       { id: 'compress', label: '圧縮', sub: '全场向前挤压突进最前区', requiresFloor: true, requiresUnrestricted: true, points: 230 },
       { id: 'jizo', label: '地蔵 / Jizo', sub: '双手贴腿面无表情冷静站桩', requiresFloor: false, requiresUnrestricted: false, points: 80 },
     ],

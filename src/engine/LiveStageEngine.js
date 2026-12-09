@@ -237,6 +237,8 @@ export class LiveStageEngine {
     this.specialPose = { type: null, timer: 0 };
     this.continuousOchisabi = false;
     this.continuousKobushi = false;
+    this.sustainedMotion = null; // 01 分类王道应援与落ちサビ保持态（点击保持，再点取消！）
+    this.sustainedHeartTimer = 0;
     this.kobushiRailJolt = 0;
     this.elbowBurstTimer = 0;
     this.elbowForward = new THREE.Vector3(0, 0, -1);
@@ -498,7 +500,7 @@ export class LiveStageEngine {
 
   isAtFrontRail() {
     if (!this.area || !this.area.isFloor) return false;
-    return this.playerPos.z <= this.area.zRange[0] + 1.15;
+    return this.playerPos.z <= this.area.zRange[0] + 0.85;
   }
 
   setCrowdSettings(opts) {
@@ -521,29 +523,35 @@ export class LiveStageEngine {
     }
   }
 
-  toggleOchisabiContinuous(on) {
-    this.continuousOchisabi = on;
-    if (on) {
-      this.continuousKobushi = false;
-      this.grippingRail = false;
-      this.actionState = { type: 'ochisabi', timer: 0, duration: 999 };
-    } else if (!this.continuousKobushi) {
+  setSustainedMotion(actionId) {
+    this.sustainedMotion = actionId || null;
+    this.continuousOchisabi = actionId === 'ochisabi';
+    this.continuousKobushi = actionId === 'ochi_kobushi';
+    if (actionId) {
+      this.specialPose = { type: null, timer: 0 };
+      if (actionId === 'ochi_kobushi') {
+        this.grippingRail = this.isAtFrontRail();
+        this.masai.railGrip = this.isAtFrontRail();
+      } else {
+        this.grippingRail = false;
+      }
+      this.actionState = { type: actionId, timer: 0, duration: 99999 };
+      if (actionId === 'send_heart') {
+        this._spawnHearts(this.camera.position.clone().add(new THREE.Vector3(0, 0.1, -1.2)), 8);
+        this.sustainedHeartTimer = 2.2;
+      }
+      this.crowdSystem.propagatePlayerAction(actionId, this.playerPos);
+    } else {
       this.actionState = { type: 'idle', timer: 0, duration: 0.4 };
     }
   }
 
+  toggleOchisabiContinuous(on) {
+    this.setSustainedMotion(on ? 'ochisabi' : null);
+  }
+
   toggleKobushiContinuous(on) {
-    this.continuousKobushi = on;
-    if (on) {
-      this.continuousOchisabi = false;
-      // 保留最前栏杆贴近位置（左手继续握栏！不再强制后退）
-      this.grippingRail = this.isAtFrontRail();
-      this.masai.railGrip = this.isAtFrontRail();
-      this.specialPose = { type: null, timer: 0 };
-      this.actionState = { type: 'ochi_kobushi', timer: 0, duration: 999 };
-    } else if (!this.continuousOchisabi) {
-      this.actionState = { type: 'idle', timer: 0, duration: 0.4 };
-    }
+    this.setSustainedMotion(on ? 'ochi_kobushi' : null);
   }
 
   triggerCameraMotion(camMotionId) {
@@ -755,9 +763,11 @@ export class LiveStageEngine {
   _syncPlayerVisuals() {
     const col = this.uoFlashTimer > 0 ? new THREE.Color('#ff7b00') : this.penlightColor;
     const showFP = this.mode !== 'lobby' && this.cameraMode === 'fp';
+    const activeAct = this.sustainedMotion || this.actionState.type;
     const bareHands =
-      HARDCORE_MOVE_IDS.has(this.actionState.type) ||
-      this.continuousKobushi ||
+      this.masai.shodoCharging ||
+      this.masai.handstandActive ||
+      HARDCORE_MOVE_IDS.has(activeAct) ||
       [
         'ochi_kobushi',
         'elbow_push',
@@ -766,14 +776,13 @@ export class LiveStageEngine {
         'clap',
         'send_heart',
         'compress',
-      ].includes(this.actionState.type);
+      ].includes(activeAct);
     const isActRunning =
-      this.continuousKobushi ||
-      this.continuousOchisabi ||
+      Boolean(this.sustainedMotion) ||
       (this.actionState.type !== 'idle' && this.actionState.timer < this.actionState.duration);
     const isRailGrip = !isActRunning && this.grippingRail && this.isAtFrontRail() && !this.masai.isAirborne;
     const forceDualWotagei = ['thundersnake', 'rosario', 'amaterasu', 'muramasa', 'romance', 'oad', 'uo'].includes(
-      this.actionState.type
+      activeAct
     );
 
     this.fpRig.syncStyle(
@@ -1434,11 +1443,16 @@ export class LiveStageEngine {
     if (this.actionState.timer < this.actionState.duration) {
       this.actionState.timer += dt;
     }
+    if (this.sustainedMotion === 'send_heart') {
+      this.sustainedHeartTimer -= dt;
+      if (this.sustainedHeartTimer <= 0) {
+        this.sustainedHeartTimer = 2.4;
+        this._spawnHearts(this.camera.position.clone().add(new THREE.Vector3(0, 0.1, -1.2)), 6);
+      }
+    }
     const actActive = this.actionState.timer < this.actionState.duration;
-    const act = this.continuousKobushi
-      ? 'ochi_kobushi'
-      : this.continuousOchisabi
-      ? 'ochisabi'
+    const act = this.sustainedMotion
+      ? this.sustainedMotion
       : actActive
       ? this.actionState.type
       : 'idle';
@@ -1573,33 +1587,69 @@ export class LiveStageEngine {
           av.rightLeg.knee.rotation.x = -0.48 - Math.abs(flail) * 0.32;
         }
       } else {
-        const choreoDrop = choreo.controlsLegs ? (choreo.bodyDrop || 0) : 0;
-        av.root.position.set(
-          this.playerPos.x + choreo.camOffset.x + masaiState.rattleShake * 0.6,
-          feetY + (this.masai.sulking ? -0.45 : masaiState.squatDrop * 0.55) + choreoDrop,
-          this.playerPos.z + masaiState.offRailStepZ + masaiState.flipZOffset
-        );
-        this._qTargetPose.setFromEuler(new THREE.Euler(masaiState.flipPitch, this.playerYaw, 0));
-        if (this.poseTransition < 1) {
-          av.root.quaternion.copy(this._qPrevPose).slerp(this._qTargetPose, this.poseTransition);
-        } else {
+        const hsProg = masaiState.handstandProgress || 0;
+        const kickBack = masaiState.shodoKickBack || 0;
+        const railPivotBlend = Math.max(hsProg, kickBack);
+
+        if (railPivotBlend > 0.02 && !this.masai.flippedOverFence) {
+          // ==================== 【初動撑杆后踢腿 & 精准杆上倒立保持 3D 物理枢轴！】 ====================
+          const theta =
+            hsProg > 0.02
+              ? hsProg * (Math.PI * 0.96) + (masaiState.handstandSway || 0)
+              : kickBack * (Math.PI * 0.72);
+          const handLen = 1.84;
+          const railY = this.area.elevation + 1.12;
+          const railZ = this.frontBarrierBaseZ;
+          const pivotY = railY - handLen * Math.cos(theta);
+          const pivotZ = railZ + handLen * Math.sin(theta);
+
+          const baseX = this.playerPos.x + masaiState.rattleShake * 0.6;
+          const baseY = feetY + masaiState.squatDrop * 0.55;
+          const baseZ = this.playerPos.z + masaiState.offRailStepZ;
+          const b = Math.min(1, railPivotBlend * 1.35);
+
+          av.root.position.set(
+            baseX,
+            baseY + (pivotY - baseY) * b,
+            baseZ + (pivotZ - baseZ) * b
+          );
+          this._qTargetPose.setFromEuler(new THREE.Euler(-theta, this.playerYaw, (masaiState.handstandSway || 0) * 0.8));
           av.root.quaternion.copy(this._qTargetPose);
-        }
 
-        if (!choreo.controlsLegs) {
-          const squatBend = Math.min(1.08, masaiState.squatAmount * 0.92 + masaiState.tateKnee + masaiState.landingSquash * 0.52);
-          const tuckBend = masaiState.apexTuck * 0.92;
-          const baseKnee = this.masai.sulking ? 1.45 : Math.max(squatBend, tuckBend);
-
-          av.leftLeg.hip.rotation.set(baseKnee * 0.88, 0, 0);
-          av.leftLeg.knee.rotation.x = -baseKnee * 1.52;
-
-          if (masaiState.kickPhase > 0.05) {
-            av.rightLeg.hip.rotation.set(masaiState.kickPhase * 1.25, 0, 0);
-            av.rightLeg.knee.rotation.x = -masaiState.kickPhase * 0.25;
+          const scissor = Math.sin(elapsed * 4.8) * 0.16 * hsProg;
+          av.leftLeg.hip.rotation.set(-0.22 * kickBack + scissor, 0, -0.14 * hsProg);
+          av.leftLeg.knee.rotation.x = -0.35 * (1 - hsProg) - 0.12 * hsProg;
+          av.rightLeg.hip.rotation.set(-0.28 * kickBack - scissor, 0, 0.14 * hsProg);
+          av.rightLeg.knee.rotation.x = -0.25 * (1 - hsProg) - 0.18 * hsProg;
+        } else {
+          const choreoDrop = choreo.controlsLegs ? (choreo.bodyDrop || 0) : 0;
+          av.root.position.set(
+            this.playerPos.x + choreo.camOffset.x + masaiState.rattleShake * 0.6,
+            feetY + (this.masai.sulking ? -0.45 : masaiState.squatDrop * 0.55) + choreoDrop,
+            this.playerPos.z + masaiState.offRailStepZ + masaiState.flipZOffset
+          );
+          this._qTargetPose.setFromEuler(new THREE.Euler(masaiState.flipPitch, this.playerYaw, 0));
+          if (this.poseTransition < 1) {
+            av.root.quaternion.copy(this._qPrevPose).slerp(this._qTargetPose, this.poseTransition);
           } else {
-            av.rightLeg.hip.rotation.set(baseKnee * 0.88, 0, 0);
-            av.rightLeg.knee.rotation.x = -baseKnee * 1.52;
+            av.root.quaternion.copy(this._qTargetPose);
+          }
+
+          if (!choreo.controlsLegs) {
+            const squatBend = Math.min(1.08, masaiState.squatAmount * 0.92 + masaiState.tateKnee + masaiState.landingSquash * 0.52);
+            const tuckBend = masaiState.apexTuck * 0.92;
+            const baseKnee = this.masai.sulking ? 1.45 : Math.max(squatBend, tuckBend);
+
+            av.leftLeg.hip.rotation.set(baseKnee * 0.88, 0, 0);
+            av.leftLeg.knee.rotation.x = -baseKnee * 1.52;
+
+            if (masaiState.kickPhase > 0.05) {
+              av.rightLeg.hip.rotation.set(masaiState.kickPhase * 1.25, 0, 0);
+              av.rightLeg.knee.rotation.x = -masaiState.kickPhase * 0.25;
+            } else {
+              av.rightLeg.hip.rotation.set(baseKnee * 0.88, 0, 0);
+              av.rightLeg.knee.rotation.x = -baseKnee * 1.52;
+            }
           }
         }
       }
@@ -1633,15 +1683,17 @@ export class LiveStageEngine {
       useLookAt = false;
       this.camera.position.copy(eyePos);
       const yaw = this.reverseView ? this.playerYaw + Math.PI : this.playerYaw;
-      const shodoPitch = -masaiState.shodoBow * 0.45 + masaiState.flipPitch * 0.6;
+      const hsProg = masaiState.handstandProgress || 0;
+      const shodoPitch = -masaiState.shodoBow * 0.42 + masaiState.flipPitch * 0.6;
       const apexPitch = masaiState.isAirborne ? -Math.min(0.18, masaiState.y * 0.12) : 0;
       const kickPitch = masaiState.kickPhase * 0.06;
       const shoulderRoll = armRes.fpShoulderRoll || 0;
+      const hsRoll = hsProg * Math.PI * 0.92 + (masaiState.handstandSway || 0) * 1.5;
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.set(
         this.playerPitch + choreo.camOffset.pitch + shodoPitch + apexPitch + kickPitch + hcPitch,
         yaw,
-        roll + choreo.camOffset.roll + masaiState.rattleShake * 0.6 + shoulderRoll + hcRoll
+        roll + choreo.camOffset.roll + masaiState.rattleShake * 0.6 + shoulderRoll + hcRoll + hsRoll
       );
     } else if (this.cameraMode === 'tp') {
       desiredPos.set(this.playerPos.x + Math.sin(this.playerYaw) * 2.5, this.area.elevation + 2.25 + totalJumpY * 0.35, this.playerPos.z + Math.cos(this.playerYaw) * 2.5);

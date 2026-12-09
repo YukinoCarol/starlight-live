@@ -57,6 +57,8 @@ export default function LiveHUD({
   onStartTabCapture,
   onStopTabCapture,
   onToggleOchisabi,
+  sustainedMotion,
+  onCancelSustainedMotion,
   ochisabiOn,
   kobushiOn,
   onToggleKobushi,
@@ -131,6 +133,8 @@ export default function LiveHUD({
     tateyure: false,
     shodoCharging: false,
     shodoGauge: 0,
+    handstandActive: false,
+    handstandRemain: 0,
     flippedOverFence: false,
     railGrip: true,
     railRattle: false,
@@ -151,6 +155,9 @@ export default function LiveHUD({
   const isMoshLocked = activeFloorEvent === 'mosh';
   const isHardcorePit = activeFloorEvent === 'hardcore_pit';
   const isMasaiDisabled = isLiftLocked || isMoshLocked || mUi.flippedOverFence;
+  const sustainedItem = sustainedMotion
+    ? MOTION_CATEGORIES.flatMap((c) => c.items).find((it) => it.id === sustainedMotion)
+    : null;
 
   const shortcut1 = SHORTCUT_OPTIONS.find((x) => x.id === controlPrefs.shortcut1) || SHORTCUT_OPTIONS[2];
   const shortcut2 = SHORTCUT_OPTIONS.find((x) => x.id === controlPrefs.shortcut2) || SHORTCUT_OPTIONS[3];
@@ -489,24 +496,26 @@ export default function LiveHUD({
       {/* ==================== PHASE 2: LIVE 现场 HUD ==================== */}
       {phase === 'live' && (
         <>
-          {/* 1:1 复刻 letsmasai 倒三角「初動」蓄力槽（SVG 锐利边框 + 80% 越栏白线 + 实时百分比读数！） */}
+          {/* 1:1 letsmasai 倒三角「初動」蓄力槽（含 64~80% 金色杆上倒立平衡区 + 80% 越栏白线！） */}
           {mUi.shodoCharging && (
             <div className="shodo-triangle-wrap">
               <div
                 style={{
                   fontSize: 12,
                   fontWeight: 900,
-                  color: mUi.shodoGauge >= 0.8 ? '#ff3d8b' : '#c2ff4a',
+                  color: mUi.shodoGauge >= 0.8 ? '#ff3d8b' : mUi.shodoGauge >= 0.64 ? '#facc15' : '#c2ff4a',
                   textShadow: '0 2px 10px #000',
-                  background: 'rgba(8,6,18,0.88)',
+                  background: 'rgba(8,6,18,0.9)',
                   padding: '5px 14px',
                   borderRadius: 99,
-                  border: `1.5px solid ${mUi.shodoGauge >= 0.8 ? '#ff3d8b' : '#c2ff4a'}`,
+                  border: `1.5px solid ${mUi.shodoGauge >= 0.8 ? '#ff3d8b' : mUi.shodoGauge >= 0.64 ? '#facc15' : '#c2ff4a'}`,
                 }}
               >
                 {mUi.shodoGauge >= 0.8
                   ? `⚠ ${Math.round(mUi.shodoGauge * 100)}% 越过白线！松手翻出最前栏杆！`
-                  : `初動 ${Math.round(mUi.shodoGauge * 100)}%（白线前松手＝超强マサイ）`}
+                  : mUi.shodoGauge >= 0.64
+                  ? `🤸 ${Math.round(mUi.shodoGauge * 100)}% 完美倒立区！立刻松手触发杆上倒立！`
+                  : `初動 ${Math.round(mUi.shodoGauge * 100)}%（撑杆后踢腿 · 64~80%松手＝杆上倒立）`}
               </div>
               <div style={{ position: 'relative', width: 112, height: 240 }}>
                 <svg viewBox="0 0 100 240" width="112" height="240" style={{ overflow: 'visible' }}>
@@ -517,12 +526,15 @@ export default function LiveHUD({
                     <linearGradient id="shodoFillGrad" x1="0" y1="1" x2="0" y2="0">
                       <stop offset="0%" stopColor="#3df2ff" />
                       <stop offset="58%" stopColor="#c2ff4a" />
-                      <stop offset="80%" stopColor="#ff3d8b" />
+                      <stop offset="70%" stopColor="#facc15" />
+                      <stop offset="81%" stopColor="#ff3d8b" />
                       <stop offset="100%" stopColor="#ef4444" />
                     </linearGradient>
                   </defs>
                   {/* 暗色倒三角底板 */}
                   <polygon points="4,4 96,4 50,236" fill="rgba(10, 8, 24, 0.82)" />
+                  {/* 64%~80% 金色杆上倒立精准判定带 (y = 50 ~ 87) */}
+                  <rect x="0" y="50" width="100" height="37" fill="rgba(250, 204, 21, 0.30)" clipPath="url(#shodoTriClip)" />
                   {/* 自下而上的蓄力填充 */}
                   <rect
                     x="0"
@@ -532,13 +544,15 @@ export default function LiveHUD({
                     fill="url(#shodoFillGrad)"
                     clipPath="url(#shodoTriClip)"
                   />
-                  {/* 80% 越栏白线阈值（y = 236 - 0.8 * 232 = 50.4） */}
+                  {/* 64% 倒立下限金线 */}
+                  <line x1="16" y1="87" x2="84" y2="87" stroke="#facc15" strokeWidth="2.2" strokeDasharray="4 2" />
+                  {/* 80% 越栏白线阈值 */}
                   <line x1="10" y1="50" x2="90" y2="50" stroke="#ffffff" strokeWidth="3.5" />
                   {/* 锐利外描边 */}
                   <polygon
                     points="4,4 96,4 50,236"
                     fill="none"
-                    stroke={mUi.shodoGauge >= 0.8 ? '#ff3d8b' : 'rgba(255,255,255,0.65)'}
+                    stroke={mUi.shodoGauge >= 0.8 ? '#ff3d8b' : mUi.shodoGauge >= 0.64 ? '#facc15' : 'rgba(255,255,255,0.65)'}
                     strokeWidth="2.5"
                   />
                 </svg>
@@ -546,32 +560,53 @@ export default function LiveHUD({
                   style={{
                     position: 'absolute',
                     left: 102,
-                    top: 41,
+                    top: 40,
                     whiteSpace: 'nowrap',
                     fontSize: 10,
                     fontWeight: 900,
                     color: '#ffffff',
-                    background: 'rgba(8,6,18,0.8)',
+                    background: 'rgba(8,6,18,0.84)',
                     padding: '2px 6px',
                     borderRadius: 6,
                   }}
                 >
                   ← 80% 柵越え
                 </span>
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: 102,
+                    top: 73,
+                    whiteSpace: 'nowrap',
+                    fontSize: 10,
+                    fontWeight: 900,
+                    color: '#facc15',
+                    background: 'rgba(8,6,18,0.84)',
+                    padding: '2px 6px',
+                    borderRadius: 6,
+                  }}
+                >
+                  ← 64% 🤸倒立区
+                </span>
               </div>
             </div>
           )}
 
-          {/* 超越本体：实时マサイ高度 & 连跳遥测条 */}
-          {(mUi.masaiChain > 0 || mUi.flippedOverFence) && !immersive && (
+          {/* 实时マサイ高度 & 杆上倒立状态条 */}
+          {(mUi.masaiChain > 0 || mUi.flippedOverFence || mUi.handstandActive) && !immersive && (
             <div
+              className="hud-masai-telemetry"
               style={{
                 position: 'absolute',
                 top: 64,
                 left: '50%',
                 transform: 'translateX(-50%)',
-                background: mUi.flippedOverFence ? 'rgba(239, 68, 68, 0.9)' : 'rgba(10, 8, 24, 0.82)',
-                border: `1.5px solid ${mUi.flippedOverFence ? '#fff' : '#c2ff4a'}`,
+                background: mUi.flippedOverFence
+                  ? 'rgba(239, 68, 68, 0.92)'
+                  : mUi.handstandActive
+                  ? 'rgba(161, 98, 7, 0.92)'
+                  : 'rgba(10, 8, 24, 0.82)',
+                border: `1.5px solid ${mUi.flippedOverFence ? '#fff' : mUi.handstandActive ? '#fef08a' : '#c2ff4a'}`,
                 color: '#fff',
                 padding: '5px 14px',
                 borderRadius: 99,
@@ -579,10 +614,13 @@ export default function LiveHUD({
                 fontWeight: 900,
                 letterSpacing: 0.6,
                 boxShadow: '0 6px 22px rgba(0,0,0,0.5)',
+                whiteSpace: 'nowrap',
               }}
             >
               {mUi.flippedOverFence
                 ? '💥 柵の向こうへひっくり返った！！（正在爬回最前...）'
+                : mUi.handstandActive
+                ? `🤸 杆上撑杆倒立バランス中 ${Math.max(0, mUi.handstandRemain || 0).toFixed(1)}s · 按 Space 跃起下杆！`
                 : `⚡ マサイ ${mUi.lastHeightCm}cm · ${mUi.masaiChain} CHAIN ${mUi.preBuffered ? '· 先行入力OK' : ''}`}
             </div>
           )}
@@ -599,14 +637,15 @@ export default function LiveHUD({
             <>
               {/* 左上角：得分、连击、4拍节拍灯、曲目进度、人群自主状态、本命注视读条 */}
               <div className="hud-top-left">
-                <div className="hud-box">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <div className="hud-box hud-score-card">
+                  <div className="hud-card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 4 }}>
                     <span
                       style={{
                         fontSize: 10,
                         fontWeight: 900,
                         padding: '2px 7px',
                         borderRadius: 6,
+                        whiteSpace: 'nowrap',
                         background: config.unrestricted ? 'rgba(34,197,94,0.22)' : 'rgba(56,189,248,0.2)',
                         color: config.unrestricted ? '#4ade80' : '#38bdf8',
                         border: `1px solid ${config.unrestricted ? 'rgba(74,222,128,0.45)' : 'rgba(56,189,248,0.45)'}`,
@@ -614,7 +653,7 @@ export default function LiveHUD({
                     >
                       {config.unrestricted ? '無規制 LIVE' : '規制 LIVE'}
                     </span>
-                    <span style={{ fontSize: 10.5, color: '#f472b6', fontWeight: 700 }}>
+                    <span className="mobile-hide" style={{ fontSize: 10.5, color: '#f472b6', fontWeight: 700, whiteSpace: 'nowrap' }}>
                       ● SOLD OUT {venue.capacity.toLocaleString()}人
                     </span>
                   </div>
@@ -632,7 +671,7 @@ export default function LiveHUD({
                       </span>
                     )}
                   </div>
-                  <div style={{ marginTop: 7, fontSize: 12, fontWeight: 800, color: '#f8fafc' }}>
+                  <div className="hud-song-title" style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: '#f8fafc' }}>
                     M{songIndex + 1}/{totalSongs} · {currentSong.title}
                   </div>
                   <div
@@ -640,7 +679,7 @@ export default function LiveHUD({
                       height: 4,
                       borderRadius: 99,
                       background: 'rgba(255,255,255,0.14)',
-                      margin: '5px 0 4px',
+                      margin: '4px 0 3px',
                       overflow: 'hidden',
                     }}
                   >
@@ -652,11 +691,14 @@ export default function LiveHUD({
                       }}
                     />
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#cbd5e1' }}>
-                    <span>
-                      {formatTime(hudState.elapsed)} / {formatTime(hudState.duration)} · {currentSong.bpm} BPM
+                  <div className="hud-song-meta" style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 10.5, color: '#cbd5e1' }}>
+                    <span style={{ whiteSpace: 'nowrap' }}>
+                      {formatTime(hudState.elapsed)}/{formatTime(hudState.duration)}
+                      <span className="mobile-hide"> · {currentSong.bpm} BPM</span>
                     </span>
-                    <span style={{ color: '#fde047', fontWeight: 700 }}>{hudState.section?.label}</span>
+                    <span style={{ color: '#fde047', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {hudState.section?.label}
+                    </span>
                   </div>
                 </div>
 
@@ -694,10 +736,10 @@ export default function LiveHUD({
                   )}
                 </div>
 
-                {/* 周围自主人群动态徽章 */}
+                {/* 周围自主人群动态徽章（手机端自动隐藏防信息打架） */}
                 {crowdEventLabel && (
                   <div
-                    className="hud-box"
+                    className="hud-box hud-crowd-ev-box"
                     style={{
                       padding: '6px 11px',
                       borderColor: 'rgba(56,189,248,0.55)',
@@ -840,7 +882,7 @@ export default function LiveHUD({
 
                 {/* 场景事件互动条：サークル / リフト↔ダイブ↔サーフ无缝连携 / 多骑马战 / 日式ハーコーピット！ */}
                 {(activeFloorEvent === 'circle_cw' || activeFloorEvent === 'circle_ccw') && (
-                  <div className="hud-btn-strip" style={{ marginTop: 4 }}>
+                  <div className="hud-btn-strip desktop-only-strip" style={{ marginTop: 4 }}>
                     <span className="hud-chip-btn active">
                       🌀 {activeFloorEvent === 'circle_cw' ? 'サークル ↻' : 'サークル ↺'}
                     </span>
@@ -861,7 +903,7 @@ export default function LiveHUD({
                 )}
 
                 {(activeFloorEvent === 'lift' || activeFloorEvent === 'cavalry') && (
-                  <div className="hud-btn-strip" style={{ marginTop: 4 }}>
+                  <div className="hud-btn-strip desktop-only-strip" style={{ marginTop: 4 }}>
                     <span className="hud-chip-btn active">
                       {activeFloorEvent === 'cavalry' ? '⚔ 空中騎馬戦 混戦中！' : '🙌 リフト固定中（无缝连携可）'}
                     </span>
@@ -886,7 +928,7 @@ export default function LiveHUD({
                 )}
 
                 {activeFloorEvent === 'surf' && (
-                  <div className="hud-btn-strip" style={{ marginTop: 4 }}>
+                  <div className="hud-btn-strip desktop-only-strip" style={{ marginTop: 4 }}>
                     <span className="hud-chip-btn active">🌊 横躺滚海冲浪中（无缝连携可）</span>
                     <button
                       className="hud-chip-btn"
@@ -909,7 +951,7 @@ export default function LiveHUD({
                 )}
 
                 {activeFloorEvent === 'mosh' && (
-                  <div className="hud-btn-strip" style={{ marginTop: 4 }}>
+                  <div className="hud-btn-strip desktop-only-strip" style={{ marginTop: 4 }}>
                     <span className="hud-chip-btn active">⚔ モッシュ・空中 6 騎大乱闘！</span>
                     <button className="hud-chip-btn" style={{ borderColor: '#facc15', color: '#fef08a' }} onClick={() => onCavalryRespond('ride')}>
                       ⚔ 騎馬に乗る (+450)
@@ -1075,18 +1117,18 @@ export default function LiveHUD({
                 </div>
               </div>
 
-              {/* 右下角：完整 32+ 动作抽屉 + 3 层操作盘（内场大招排 + 快捷应援排 + 打Call/蓄力跳主排） */}
+              {/* 右下角：极简核心盘（JUMP / MOSH / HARDCORE / SURF / DIVE）+ 动态连携/杆位情景条 + 完整动作抽屉 */}
               <div className="hud-bottom-right">
                 {drawerOpen && (
                   <div className="motion-drawer scroll-thin" style={{ maxHeight: 330 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <strong style={{ fontSize: 13, color: '#fbcfe8' }}>✦ 精选打Call・ヲタ芸・突围动作库 (19)</strong>
+                      <strong style={{ fontSize: 13, color: '#fbcfe8' }}>✦ 精选打Call・ヲタ芸・突围动作库 (21)</strong>
                       <button className="btn btn-sm" onClick={() => setDrawerOpen(false)}>
                         关闭
                       </button>
                     </div>
 
-                    {/* 4 大动作分类 */}
+                    {/* 3 大动作分类（01 王道应援支持点击保持、再点取消！） */}
                     {MOTION_CATEGORIES.map((cat) => (
                       <div key={cat.id} style={{ marginBottom: 11 }}>
                         <div style={{ fontSize: 11, fontWeight: 800, color: '#f472b6', marginBottom: 5 }}>
@@ -1097,21 +1139,29 @@ export default function LiveHUD({
                             const lockedFloor = item.requiresFloor && !area.isFloor;
                             const lockedRule = item.requiresUnrestricted && !config.unrestricted;
                             const locked = lockedFloor || lockedRule;
+                            const isSustainedActive = item.sustain && sustainedMotion === item.id;
                             return (
                               <button
                                 key={item.id}
-                                className="btn btn-sm"
+                                className={`btn btn-sm ${isSustainedActive ? 'btn-active' : ''}`}
                                 disabled={locked}
-                                style={{ justifyContent: 'space-between', padding: '6px 8px' }}
+                                style={{
+                                  justifyContent: 'space-between',
+                                  padding: '6px 8px',
+                                  borderColor: isSustainedActive ? '#4ade80' : undefined,
+                                  background: isSustainedActive ? 'rgba(34, 197, 94, 0.22)' : undefined,
+                                }}
                                 onClick={() => {
                                   onAction(item);
-                                  setDrawerOpen(false);
+                                  if (!item.sustain) setDrawerOpen(false);
                                 }}
                                 title={
                                   lockedFloor
                                     ? '看台坐席禁止内场地面动作'
                                     : lockedRule
                                     ? '当前为规制场，需无限制场解锁'
+                                    : item.sustain
+                                    ? `${item.label}（点击持续保持，再次点击取消）`
                                     : `${item.label} (${item.sub})`
                                 }
                               >
@@ -1121,7 +1171,13 @@ export default function LiveHUD({
                                     {item.sub}
                                   </div>
                                 </span>
-                                {locked ? <Lock size={11} /> : <span style={{ fontSize: 10, color: '#facc15' }}>+{item.points}</span>}
+                                {locked ? (
+                                  <Lock size={11} />
+                                ) : isSustainedActive ? (
+                                  <span style={{ fontSize: 9.5, fontWeight: 900, color: '#4ade80', whiteSpace: 'nowrap' }}>保持中</span>
+                                ) : (
+                                  <span style={{ fontSize: 10, color: '#facc15' }}>+{item.points}</span>
+                                )}
                               </button>
                             );
                           })}
@@ -1267,219 +1323,216 @@ export default function LiveHUD({
                   </div>
                 )}
 
-                <button className="hud-chip-btn" style={{ alignSelf: 'flex-end' }} onClick={() => setDrawerOpen((v) => !v)}>
-                  {drawerOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                  モーション / ヲタ芸 (19)
-                </button>
+                {/* 当前保持中的 01 王道应援 / 落ちサビ 快捷取消徽章 */}
+                {sustainedItem && (
+                  <div className="context-combo-bar sustain-bar">
+                    <span style={{ fontSize: 10.5, fontWeight: 900, color: '#86efac' }}>
+                      ✦ 保持中：{sustainedItem.label}
+                    </span>
+                    <button className="masai-chip hold" style={{ padding: '3px 8px' }} onClick={onCancelSustainedMotion}>
+                      × 取消
+                    </button>
+                  </div>
+                )}
 
-                {/* Row 1: 5 大内场招牌动作（モッシュ騎馬戦 / ハーコーピット / リフト↔サーフ↔ダイブ无缝连携！） */}
-                <div className="floor-special-row" style={{ gridTemplateColumns: 'repeat(5, minmax(54px, 1fr))' }}>
+                {/* 动态情景连携条（按当前状态智能只显示 1 条：开圈连携 / 空中连携 / マサイ连跳连携 / 杆位专属 / 落ちサビ专属！） */}
+                {activeFloorEvent === 'mosh' ? (
+                  <div className="context-combo-bar combo-chain-bar">
+                    <button className="masai-chip on" onClick={() => onCavalryRespond('ride')}>⚔ 騎馬に乗る</button>
+                    <button className="masai-chip" onClick={() => onAction({ id: 'circle_cw', label: 'サークル开圈 ↻', points: 280 })}>🌀 转サークル</button>
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ 进圈ハーコー</button>
+                    <button className="masai-chip" onClick={() => onAction({ id: 'dive', label: 'ダイブ / Dive', points: 350 })}>↗ 冲浪ダイブ</button>
+                  </div>
+                ) : activeFloorEvent === 'circle_cw' || activeFloorEvent === 'circle_ccw' ? (
+                  <div className="context-combo-bar combo-chain-bar">
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ 进圈ハーコー</button>
+                    <button className="masai-chip" onClick={() => onAction({ id: 'mosh', label: 'モッシュ / Mosh', points: 260 })}>⚔ 转モッシュ</button>
+                    <button className="masai-chip" onClick={() => onAction({ id: 'surf', label: 'サーフ / Surf', points: 320 })}>≈ 扑入サーフ</button>
+                    <button className="masai-chip" onClick={onReverseCircle}>⇄ 逆回転</button>
+                  </div>
+                ) : activeFloorEvent === 'surf' ? (
+                  <div className="context-combo-bar combo-chain-bar">
+                    <button className="masai-chip on" onClick={() => onAction({ id: 'lift', label: 'リフト / Lift', points: 300 })}>🙌 接リフト</button>
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'dive', label: 'ダイブ / Dive', points: 350 })}>↗ 二段ダイブ</button>
+                    <button className="masai-chip" onClick={onEndFloorEvent}>降りる</button>
+                  </div>
+                ) : isLiftLocked ? (
+                  <div className="context-combo-bar combo-chain-bar">
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'dive', label: 'ダイブ / Dive', points: 350 })}>↗ そのままダイブ</button>
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'surf', label: 'サーフ / Surf', points: 320 })}>≈ そのままサーフ</button>
+                    <button className="masai-chip" onClick={onEndFloorEvent}>降りる</button>
+                  </div>
+                ) : mUi.masaiChain >= 2 || mUi.isAirborne ? (
+                  /* マサイ连跳 / 腾空连携：起跳瞬间无缝衔接 腕上げ / 空中ダイブ / リフト / 雷蛇！ */
+                  <div className="context-combo-bar combo-chain-bar">
+                    <button className={`masai-chip ${mUi.armsUp ? 'on' : ''}`} onClick={() => onMasaiCommand('toggleArmsUp')}>
+                      腕上げ Y
+                    </button>
+                    {area.isFloor && config.unrestricted && (
+                      <>
+                        <button className="masai-chip hold" onClick={() => onAction({ id: 'dive', label: 'ダイブ / Dive', points: 350 })}>
+                          ↗ 空中ダイブ
+                        </button>
+                        <button className="masai-chip on" onClick={() => onAction({ id: 'lift', label: 'リフト / Lift', points: 300 })}>
+                          🙌 顺势リフト
+                        </button>
+                      </>
+                    )}
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'thundersnake', label: 'サンダースネイク', points: 245 })}>
+                      ✨ 雷蛇连携
+                    </button>
+                  </div>
+                ) : isAtFrontRail ? (
+                  /* ★ 杆位专属动作条：仅当你站在最前栏杆前才出现！离开杆位自动隐藏不占屏！ */
+                  <div className="context-combo-bar rail-only-bar">
+                    <button
+                      className={`masai-chip ${mUi.shodoCharging || mUi.handstandActive ? 'hold' : ''}`}
+                      disabled={isMasaiDisabled || !mUi.railGrip}
+                      onPointerDown={(e) => {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        onMasaiCommand('startShodoHold');
+                      }}
+                      onPointerUp={() => onMasaiCommand('releaseShodoHold')}
+                      onPointerCancel={() => onMasaiCommand('releaseShodoHold')}
+                      title="按住初動撑杆后踢腿（64~80%精准松手触发杆上倒立保持！>80%翻出栏杆）"
+                    >
+                      🤸 初動<span className="kb-key"> Shift</span>
+                    </button>
+                    <button
+                      className={`masai-chip ${mUi.railRattle ? 'hold' : ''}`}
+                      disabled={!mUi.railGrip || mUi.flippedOverFence}
+                      onPointerDown={() => onMasaiCommand('setRailRattle', true)}
+                      onPointerUp={() => onMasaiCommand('setRailRattle', false)}
+                      onPointerLeave={() => onMasaiCommand('setRailRattle', false)}
+                    >
+                      柵ガタ<span className="kb-key"> K</span>
+                    </button>
+                    <button
+                      className={`masai-chip ${mUi.railKick ? 'hold' : ''}`}
+                      disabled={!mUi.railGrip || mUi.flippedOverFence}
+                      onPointerDown={() => onMasaiCommand('setRailKick', true)}
+                      onPointerUp={() => onMasaiCommand('setRailKick', false)}
+                      onPointerLeave={() => onMasaiCommand('setRailKick', false)}
+                    >
+                      柵蹴り<span className="kb-key"> E</span>
+                    </button>
+                    <button
+                      className={`masai-chip ${kobushiOn ? 'hold' : ''}`}
+                      onClick={onToggleKobushi}
+                      title="左手握栏 + 右手低频慢跳砸拳（点击保持，再点或按 H 取消）"
+                    >
+                      👊 拳振り<span className="kb-key"> H</span>
+                    </button>
+                    <button
+                      className={`masai-chip ${mUi.railGrip ? 'on' : ''}`}
+                      disabled={mUi.sulking || mUi.flippedOverFence}
+                      onClick={() => onMasaiCommand('toggleRailGrip')}
+                    >
+                      {mUi.railGrip ? '柵持ち' : '柵離し'}<span className="kb-key"> X</span>
+                    </button>
+                  </div>
+                ) : hudState.section?.ochisabi ? (
+                  /* 落ちサビ降奏段自动浮现专属快捷连携 */
+                  <div className="context-combo-bar combo-chain-bar">
+                    <button className={`masai-chip ${kobushiOn ? 'hold' : ''}`} onClick={onToggleKobushi}>👊 拳振り H</button>
+                    <button className={`masai-chip ${sustainedMotion === 'kecha' ? 'on' : ''}`} onClick={() => onAction({ id: 'kecha', label: 'ケチャ / Kecha', points: 150 })}>🙏 ケチャ</button>
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'uo', label: '🔥 UO 折大闪', points: 240 })}>🔥 UO</button>
+                    <button className={`masai-chip ${ochisabiOn ? 'on' : ''}`} onClick={onToggleOchisabi}>✦ 慢挥</button>
+                  </div>
+                ) : null}
+
+                {/* 精简工具行：连续 / 小跳 / 切推 / 完整动作库 */}
+                <div className="masai-chips-row">
+                  <button
+                    className={`masai-chip ${mUi.continuousLock ? 'on' : ''}`}
+                    disabled={isMasaiDisabled}
+                    onClick={() => onMasaiCommand('toggleContinuousLock')}
+                  >
+                    連続<span className="kb-key"> Q</span>
+                  </button>
+                  <button
+                    className={`masai-chip ${mUi.tateyure ? 'tate-on' : ''}`}
+                    disabled={isMasaiDisabled}
+                    onClick={() => onMasaiCommand('toggleTateyure')}
+                    title="高频小跳マサイ（V 键 · 3.3次/秒 轻快连跳）"
+                  >
+                    小跳<span className="kb-key"> V</span>
+                  </button>
+                  <button
+                    className={`masai-chip ${mUi.handMode === 'wave' ? 'on' : ''}`}
+                    onClick={() => onMasaiCommand('toggleHandMode')}
+                  >
+                    {mUi.handMode === 'point' ? '指差し' : '手振り'}<span className="kb-key"> G</span>
+                  </button>
+                  <button
+                    className="masai-chip"
+                    onClick={onCycleOshi}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 3, borderColor: oshiMember.color }}
+                  >
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        background: oshiMember.color,
+                        boxShadow: `0 0 6px ${oshiMember.color}`,
+                      }}
+                    />
+                    推し<span className="kb-key"> O</span>
+                  </button>
+                  <button
+                    className={`masai-chip ${drawerOpen ? 'on' : ''}`}
+                    onClick={() => setDrawerOpen((v) => !v)}
+                  >
+                    {drawerOpen ? '▾ 动作库' : '▴ 动作库'}<span className="kb-key">(21)</span>
+                  </button>
+                </div>
+
+                {/* 核心 4 大内场玩法排（极简聚焦：MOSH / HARDCORE / SURF / DIVE — 开圈/撞击后连携解锁更多大招！） */}
+                <div className="floor-special-row" style={{ gridTemplateColumns: 'repeat(4, minmax(60px, 1fr))' }}>
                   <button
                     className={`action-btn ${isMoshLocked ? 'main-call' : ''}`}
                     style={{ padding: '7px 3px', fontSize: 11 }}
                     disabled={!area.isFloor || !config.unrestricted}
-                    title="全场 Wall of Death 对撞 + 6 组空中騎馬戦！"
+                    title="全场 Wall of Death 对撞 + 6 组空中騎馬戦（触发后解锁骑马/开圈/硬核连携！）"
                     onClick={() => onAction({ id: 'mosh', label: 'モッシュ / Mosh', points: 260 })}
                   >
                     <span>⚔ モッシュ</span>
-                    <span style={{ fontSize: 8.5, color: '#94a3b8' }}>骑马大乱斗</span>
+                    <span style={{ fontSize: 8.5, color: '#94a3b8' }}>对撞/骑马</span>
                   </button>
                   <button
                     className={`action-btn ${isHardcorePit ? 'main-call' : ''}`}
                     style={{ padding: '7px 3px', fontSize: 11, borderColor: 'rgba(244, 63, 94, 0.65)' }}
                     disabled={!area.isFloor || !config.unrestricted}
-                    title="开启日式ハーコーピット：风车拳/捡硬币/回旋踢/砸地拳 + 厄介动态乱入！"
+                    title="开启日式ハーコーピット：解锁 1~6 六套拳脚大招 + 厄介动态乱入！"
                     onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコー / Pit', points: 320 })}
                   >
                     <span>⚡ ハーコー</span>
                     <span style={{ fontSize: 8.5, color: '#fda4af' }}>Mosh Pit</span>
                   </button>
                   <button
-                    className={`action-btn ${isLiftLocked ? 'main-call' : ''}`}
-                    style={{ padding: '7px 3px', fontSize: 11 }}
-                    disabled={!area.isFloor || !config.unrestricted}
-                    onClick={() =>
-                      isLiftLocked ? onEndFloorEvent() : onAction({ id: 'lift', label: 'リフト / Lift', points: 300 })
-                    }
-                  >
-                    <span>🙌 リフト</span>
-                    <span style={{ fontSize: 8.5, color: isLiftLocked ? '#fef08a' : '#94a3b8' }}>
-                      {isLiftLocked ? '点击落地' : '起飞托举'}
-                    </span>
-                  </button>
-                  <button
                     className={`action-btn ${activeFloorEvent === 'surf' ? 'main-call' : ''}`}
                     style={{ padding: '7px 3px', fontSize: 11 }}
                     disabled={!area.isFloor || !config.unrestricted}
-                    title="相对舞台横躺滚海冲浪（可从 リフト / ダイブ 直接无缝衔接！）"
+                    title="相对舞台横躺滚海冲浪（触发后可无缝衔接 リフト / 二段ダイブ！）"
                     onClick={() => onAction({ id: 'surf', label: 'サーフ / Surf', points: 320 })}
                   >
                     <span>≈ サーフ</span>
-                    <span style={{ fontSize: 8.5, color: '#94a3b8' }}>横向滚海</span>
+                    <span style={{ fontSize: 8.5, color: '#94a3b8' }}>横躺冲浪</span>
                   </button>
                   <button
                     className="action-btn"
                     style={{ padding: '7px 3px', fontSize: 11 }}
                     disabled={!area.isFloor || !config.unrestricted}
-                    title="扑入人群无缝转横躺滚海（可从 リフト / サーフ 空中二次起飞！）"
+                    title="飞跃扑入人群无缝转横躺冲浪（空中可接二段ダイブ / リフト！）"
                     onClick={() => onAction({ id: 'dive', label: 'ダイブ / Dive', points: 350 })}
                   >
                     <span>↗ ダイブ</span>
-                    <span style={{ fontSize: 8.5, color: '#94a3b8' }}>无缝跳水</span>
+                    <span style={{ fontSize: 8.5, color: '#94a3b8' }}>飞跃跳水</span>
                   </button>
                 </div>
 
-                {/* Row 2: 降奏段 拳振り下ろし(片手握栏砸拳) + 落ちサビ慢挥 + 自定义快捷键 1 & 2 */}
-                <div className="quick-cheer-row" style={{ gridTemplateColumns: compactControls ? 'repeat(2, 1fr)' : 'repeat(4, minmax(60px, 1fr))' }}>
-                  <button
-                    className={`action-btn ${kobushiOn ? 'main-call' : ''}`}
-                    style={{
-                      padding: '8px 4px',
-                      fontSize: 11.5,
-                      borderColor: kobushiOn || hudState.section?.ochisabi ? '#f97316' : undefined,
-                      boxShadow: !kobushiOn && hudState.section?.ochisabi ? '0 0 14px rgba(249,115,22,0.45)' : undefined,
-                    }}
-                    disabled={isLiftLocked || isMoshLocked}
-                    title="落ちサビ降奏段专属：左手握栏 + 右手低频慢跳砸拳（拳振り下ろし，快捷键 H）"
-                    onClick={onToggleKobushi}
-                  >
-                    <span>👊 拳振り</span>
-                    <span style={{ fontSize: 9, color: kobushiOn ? '#fef08a' : '#fdba74' }}>
-                      {kobushiOn ? '片手砸拳中' : '片手柵砸拳 H'}
-                    </span>
-                  </button>
-                  <button
-                    className={`action-btn ${ochisabiOn ? 'main-call' : ''}`}
-                    style={{ padding: '8px 4px', fontSize: 11.5 }}
-                    disabled={isLiftLocked || isMoshLocked}
-                    onClick={onToggleOchisabi}
-                  >
-                    <span>落ちサビ</span>
-                    <span style={{ fontSize: 9, color: ochisabiOn ? '#fef08a' : '#94a3b8' }}>
-                      {ochisabiOn ? '大弧慢挥中' : '过顶慢扫'}
-                    </span>
-                  </button>
-                  {!compactControls && (
-                    <>
-                      <button
-                        className="action-btn"
-                        style={{ padding: '8px 4px', fontSize: 11.5 }}
-                        disabled={isMoshLocked}
-                        onClick={() => onAction(shortcut1)}
-                      >
-                        <span>{shortcut1.label.slice(0, 5)}</span>
-                        <span style={{ fontSize: 9, color: '#94a3b8' }}>快捷1</span>
-                      </button>
-                      <button
-                        className="action-btn"
-                        style={{ padding: '8px 4px', fontSize: 11.5 }}
-                        disabled={isMoshLocked}
-                        onClick={() => onAction(shortcut2)}
-                      >
-                        <span>{shortcut2.label.slice(0, 5)}</span>
-                        <span style={{ fontSize: 9, color: '#94a3b8' }}>快捷2</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-
-                {/* Row 2.5: 1:1 letsmasai 最前栏杆与手势快捷 Chips */}
-                <div className="masai-chips-row">
-                  <button
-                    className={`masai-chip ${mUi.railRattle ? 'hold' : ''}`}
-                    disabled={!mUi.railGrip || !isAtFrontRail || mUi.flippedOverFence || isLiftLocked}
-                    onPointerDown={() => onMasaiCommand('setRailRattle', true)}
-                    onPointerUp={() => onMasaiCommand('setRailRattle', false)}
-                    onPointerLeave={() => onMasaiCommand('setRailRattle', false)}
-                    title="按住摇晃最前金属栏杆 (K)"
-                  >
-                    柵ガタ K
-                  </button>
-                  <button
-                    className={`masai-chip ${mUi.railKick ? 'hold' : ''}`}
-                    disabled={!mUi.railGrip || !isAtFrontRail || mUi.flippedOverFence || isLiftLocked}
-                    onPointerDown={() => onMasaiCommand('setRailKick', true)}
-                    onPointerUp={() => onMasaiCommand('setRailKick', false)}
-                    onPointerLeave={() => onMasaiCommand('setRailKick', false)}
-                    title="按住抬腿猛踹栏杆 (E)"
-                  >
-                    柵蹴り E
-                  </button>
-                  <button
-                    className={`masai-chip ${mUi.armsUp ? 'on' : ''}`}
-                    disabled={mUi.sulking || mUi.flippedOverFence}
-                    onClick={() => onMasaiCommand('toggleArmsUp')}
-                  >
-                    腕上げ Y
-                  </button>
-                  <button
-                    className={`masai-chip ${mUi.handMode === 'wave' ? 'on' : ''}`}
-                    onClick={() => onMasaiCommand('toggleHandMode')}
-                  >
-                    ⇄ {mUi.handMode === 'point' ? '指差し' : '手振り'} G
-                  </button>
-                  <button
-                    className={`masai-chip ${mUi.railGrip ? 'on' : ''}`}
-                    disabled={!isAtFrontRail || mUi.sulking || mUi.flippedOverFence}
-                    onClick={() => onMasaiCommand('toggleRailGrip')}
-                  >
-                    ⇄ {mUi.railGrip ? '柵持ち' : '柵離し'} X
-                  </button>
-                  <button
-                    className={`masai-chip ${mUi.sulking ? 'on' : ''}`}
-                    disabled={mUi.flippedOverFence || isLiftLocked}
-                    onClick={() => onMasaiCommand('toggleSulking')}
-                  >
-                    拗ねる Z
-                  </button>
-                  <button
-                    className={`masai-chip ${mUi.continuousLock ? 'on' : ''}`}
-                    disabled={isMasaiDisabled}
-                    onClick={() => onMasaiCommand('toggleContinuousLock')}
-                  >
-                    連続 Q
-                  </button>
-                  <button
-                    className={`masai-chip ${mUi.tateyure ? 'tate-on' : ''}`}
-                    disabled={isMasaiDisabled}
-                    onClick={() => onMasaiCommand('toggleTateyure')}
-                    title="切换高频小跳マサイ（V 键 · 3.3次/秒 31cm 轻快连跳，与长按 Space 大跳区分开！）"
-                  >
-                    小跳マサイ V
-                  </button>
-                  <button
-                    className={`masai-chip ${mUi.shodoCharging ? 'hold' : ''}`}
-                    disabled={isMasaiDisabled || !mUi.railGrip || !isAtFrontRail}
-                    onPointerDown={(e) => {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      onMasaiCommand('startShodoHold');
-                    }}
-                    onPointerUp={() => onMasaiCommand('releaseShodoHold')}
-                    onPointerCancel={() => onMasaiCommand('releaseShodoHold')}
-                    title="按住蓄力初動（Shift 键，80% 白线内松手爆跳 / 越过白线翻出最前栏杆；仅柵持ち可用）"
-                  >
-                    初動 Shift
-                  </button>
-                  <button
-                    className="masai-chip"
-                    onClick={onCycleOshi}
-                    title="快速切换目标本命推 (O 键) — 指差し实时追踪新本命！"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderColor: oshiMember.color }}
-                  >
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        background: oshiMember.color,
-                        boxShadow: `0 0 6px ${oshiMember.color}`,
-                      }}
-                    />
-                    推し O
-                  </button>
-                </div>
-
-                {/* Row 3: 1:1 letsmasai 三联主操作盘 [ 左手 F/R ] [ JUMP Space ] [ 右手 J/U ] */}
+                {/* 核心三联主操作盘 [ 左手 F/R ] [ JUMP Space ] [ 右手 J/U ] */}
                 <div className="masai-big-dock">
                   <button
                     className={`masai-hand-pad ${mUi.leftHandHold || mUi.leftArmRaised ? 'active' : ''}`}

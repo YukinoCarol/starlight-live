@@ -475,6 +475,12 @@ export class AudioSynthEngine {
     } else if (type === 'kick') {
       this.triggerKick(now, 0.45, bus);
       this._beep(now, 310, 140, 0.11, 'sawtooth', 0.12, bus);
+    } else if (type === 'handstand') {
+      // 精准触发杆上倒立平衡：帅气高燃和弦 + 观众惊呼！
+      [64, 68, 71, 76, 83].forEach((m, idx) => {
+        this._beep(now + idx * 0.045, midiToFreq(m), midiToFreq(m), 0.34, 'triangle', 0.16, bus);
+      });
+      this.playCrowdCheer(now + 0.06, 2.2, 0.25, bus);
     } else if (type === 'flip') {
       this._beep(now, 520, 120, 0.28, 'sawtooth', 0.16, bus);
       this.triggerKick(now + 0.18, 0.55, bus);

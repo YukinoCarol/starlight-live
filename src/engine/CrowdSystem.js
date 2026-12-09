@@ -311,7 +311,9 @@ export class CrowdSystem {
     const memberColors = group.members.map((m) => m.color);
     const floorArea = venue.areas[0];
     const [zMin, zMax] = floorArea.zRange;
-    const frontRailZ = zMin - 0.12;
+    // 与 LiveStageEngine 中真实最前黑色金属栏杆坐标完全对齐（zMin - 0.42）！
+    const frontBarrierZ = zMin - 0.42;
+    this.frontBarrierZ = frontBarrierZ;
 
     const texManager = createNpcShirtTexture('#0f172a', 'FRONT', '最前管理', '#facc15', '#facc15');
     const texStaff = createNpcShirtTexture('#111827', 'STAFF', 'SECURITY', '#e2e8f0', '#64748b');
@@ -321,7 +323,7 @@ export class CrowdSystem {
       createNpcShirtTexture(m.color, m.name.slice(0, 3), group.name.slice(0, 5), m.color === '#f8fafc' ? '#0f172a' : '#ffffff', '#ffffff')
     );
 
-    // 1. 最前栏杆邻居 + 金发最前管理
+    // 1. 最前栏杆邻居 + 金发最前管理（紧贴栏杆站立，双臂 2 骨 IK 精准撑握 1.12m 黑色顶栏！）
     const railStep = 0.88;
     const halfStage = Math.min(venue.stageWidth * 0.45, 7.2);
     let slotIdx = 0;
@@ -341,7 +343,9 @@ export class CrowdSystem {
       });
       fan.baseX = x;
       fan.baseY = 0;
-      fan.baseZ = frontRailZ + 0.14;
+      fan.baseZ = frontBarrierZ + 0.34; // 胸口紧贴金属栏杆后侧，双臂自然前伸稳稳握死顶栏！
+      fan.curX = fan.baseX;
+      fan.curZ = fan.baseZ;
       fan.root.position.set(fan.baseX, fan.baseY, fan.baseZ);
       this.root.add(fan.root);
       this.heroFans.push(fan);
@@ -1055,25 +1059,54 @@ export class CrowdSystem {
       }
 
       if (fan.role === 'frontRail' || fan.role === 'manager') {
-        // 最前栏杆邻居：面朝 -Z 舞台，双臂正值 rotation.x 向前撑在黑色最前栏杆上！
+        // 最前栏杆邻居与最前管理：紧贴金属栏杆，2 骨平面 IK 让双手精准撑握在 1.12m 顶栏上，绝不悬空离杆！
+        const barrierZ = this.frontBarrierZ ?? (zMin - 0.42);
         const railHop = isOchisabi
-          ? 0.04
-          : jumpBase * (isWildFloor && isChorus ? 2.35 * fan.wildFactor : 1.1);
+          ? 0.03
+          : jumpBase * (isWildFloor && isChorus ? 1.85 * fan.wildFactor : 0.72);
         y += railHop;
 
         if (this.resLookTimer > 0 && Math.abs(fan.baseX - playerPos.x) < 5.0) {
-          rotY = Math.atan2(playerPos.x - x, playerPos.z - z) + Math.PI;
-          fan.leftArm.shoulder.rotation.set(2.45 + wave * 0.45, 0, -0.32);
-          fan.rightArm.shoulder.rotation.set(2.45 - wave * 0.45, 0, 0.32);
-        } else if (isOchisabi || contagionType === 'kecha' || contagionType === 'rapid_kecha') {
-          torsoPitch = -0.25;
-          const k = Math.sin(elapsed * 14 + fan.phase) * 0.45;
+          // 爆饭撒回头惊叹：左手依然牢牢握紧最前金属栏杆，右手挥臂致意！
+          torsoPitch = -0.14;
+          rotY = Math.atan2(playerPos.x - x, playerPos.z - z) + Math.PI * 0.85;
+          fan.leftArm.shoulder.rotation.set(0.32, 0, -0.05);
+          fan.leftArm.elbow.rotation.set(1.38, 0, 0);
+          fan.rightArm.shoulder.rotation.set(2.35 - wave * 0.45, 0, 0.32);
+          fan.rightArm.elbow.rotation.set(0.25, 0, 0);
+        } else if (isOchisabi || contagionType === 'kecha') {
+          torsoPitch = -0.26;
+          const k = Math.sin(elapsed * 14 + fan.phase) * 0.42;
           fan.leftArm.shoulder.rotation.set(1.85 + k, 0, -0.1);
+          fan.leftArm.elbow.rotation.set(0.2, 0, 0);
           fan.rightArm.shoulder.rotation.set(1.85 - k, 0, 0.1);
+          fan.rightArm.elbow.rotation.set(0.2, 0, 0);
+        } else if (railHop > 0.38) {
+          // 副歌猛跳腾空瞬间松开栏杆举臂，落地立刻回握金属顶栏！
+          torsoPitch = -0.12;
+          fan.leftArm.shoulder.rotation.set(2.35, 0, -0.45);
+          fan.leftArm.elbow.rotation.set(0.55, 0, 0);
+          fan.rightArm.shoulder.rotation.set(2.35, 0, 0.45);
+          fan.rightArm.elbow.rotation.set(0.55, 0, 0);
         } else {
-          torsoPitch = -(isChorus ? 0.14 + jumpBase * 0.3 : 0.08);
-          fan.leftArm.shoulder.rotation.set(1.18, 0, -0.05);
-          fan.rightArm.shoulder.rotation.set(1.18, 0, 0.05);
+          // 2 骨解析 IK 精准钉住 1.12m 顶栏（计入 torsoPitch 前倾旋转与肩关节前移！）
+          torsoPitch = -0.18;
+          const shoulderY = y + 0.84 + 0.48 * Math.cos(torsoPitch);
+          const shoulderZ = z + 0.48 * Math.sin(torsoPitch);
+          const forward = Math.max(0.08, shoulderZ - barrierZ);
+          const down = shoulderY - 1.12;
+          const L1 = 0.23;
+          const L2 = 0.23;
+          const dist = Math.min(L1 + L2 - 0.008, Math.max(0.10, Math.hypot(forward, down)));
+          const targetWorld = Math.atan2(forward, down);
+          const cosA = Math.max(-1, Math.min(1, (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist)));
+          const cosB = Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2)));
+          const shX = targetWorld - Math.acos(cosA) - torsoPitch;
+          const elX = Math.PI - Math.acos(cosB);
+          fan.leftArm.shoulder.rotation.set(shX, 0, -0.04);
+          fan.leftArm.elbow.rotation.set(elX, 0, 0);
+          fan.rightArm.shoulder.rotation.set(shX, 0, 0.04);
+          fan.rightArm.elbow.rotation.set(elX, 0, 0);
         }
       } else {
         const localEvent =
@@ -1190,8 +1223,9 @@ export class CrowdSystem {
       fan.pushZ = Math.max(-2.8, Math.min(2.8, fan.pushZ));
 
       const halfFloorW = this.venue.floorWidth * 0.46;
+      const minFanZ = fan.role === 'frontRail' || fan.role === 'manager' ? (this.frontBarrierZ ?? (zMin - 0.42)) + 0.30 : zMin - 0.05;
       x = Math.max(-halfFloorW, Math.min(halfFloorW, x + fan.pushX));
-      z = Math.max(zMin - 0.05, Math.min(zMax - 0.4, z + fan.pushZ));
+      z = Math.max(minFanZ, Math.min(zMax - 0.4, z + (fan.role === 'frontRail' || fan.role === 'manager' ? Math.max(0, fan.pushZ * 0.35) : fan.pushZ)));
       fan.curX = x;
       fan.curZ = z;
 
