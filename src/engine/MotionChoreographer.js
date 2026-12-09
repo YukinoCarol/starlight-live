@@ -867,14 +867,66 @@ export class MotionChoreographer {
         rShX: 1.35 + surge * 0.35, rShZ: 0.22, rElX: 0.72,
       });
       dampSpeed = 20;
+    } else if (act === 'katakumi') {
+      // ==================== 【🤝 肩組み（勾肩搭背横摇）】 ====================
+      const sway = Math.sin(exactBeat * Math.PI * 0.5);
+      const bounce = Math.abs(Math.cos(exactBeat * Math.PI * 0.5));
+      useOpenPalm = true;
+      Object.assign(tl, { x: -0.46 + sway * 0.12, y: -0.14 + bounce * 0.04, z: -0.34, rx: 0.12, ry: 0.45, rz: 0.95, wrx: 0, wrz: 0 });
+      Object.assign(tr, { x: 0.46 + sway * 0.12, y: -0.14 + bounce * 0.04, z: -0.34, rx: 0.12, ry: -0.45, rz: -0.95, wrx: 0, wrz: 0 });
+      tcam.x = sway * 0.26;
+      tcam.y = bounce * 0.05;
+      tcam.roll = -sway * 0.11;
+      Object.assign(tav, {
+        torsoX: -0.06,
+        torsoZ: -sway * 0.18,
+        lShX: 1.38, lShZ: -1.18, lElX: 0.42,
+        rShX: 1.38, rShZ: 1.18, rElX: 0.42,
+      });
+      dampSpeed = 14;
+      avDampSpeed = 14;
+    } else if (act === 'highfive') {
+      // ==================== 【✋ ハイタッチ（热情击掌沸腾）】 ====================
+      useOpenPalm = true;
+      const p = Math.min(1, actTimer / Math.max(0.2, actDuration));
+      const slap = Math.sin(Math.min(1, p * 2.4) * Math.PI);
+      const slap2 = p > 0.42 ? Math.sin(Math.min(1, (p - 0.42) * 2.4) * Math.PI) : 0;
+      Object.assign(tr, { x: 0.18, y: 0.06 + slap * 0.18, z: -0.46 - slap * 0.26, rx: 0.75 + slap * 0.35, ry: -0.22, rz: -0.12, wrx: 0.3, wrz: 0 });
+      Object.assign(tl, { x: -0.18, y: 0.06 + slap2 * 0.18, z: -0.46 - slap2 * 0.26, rx: 0.75 + slap2 * 0.35, ry: 0.22, rz: 0.12, wrx: 0.3, wrz: 0 });
+      tcam.y = (slap + slap2) * 0.06;
+      tcam.roll = (slap - slap2) * 0.08;
+      Object.assign(tav, {
+        torsoY: slap * 0.35 - slap2 * 0.35,
+        rShX: 1.85 + slap * 0.85, rShZ: 0.38, rElX: 0.22,
+        lShX: 1.85 + slap2 * 0.85, lShZ: -0.38, lElX: 0.22,
+      });
+      dampSpeed = 28;
+      avDampSpeed = 26;
+    } else if (act === 'center_aiaiai') {
+      // ==================== 【🫶 中心アイアイアイ（向心齐跳高举大喊 あーい！）】 ====================
+      useOpenPalm = true;
+      const pulse = Math.max(0, Math.sin(elapsed * 5.6));
+      extraJumpY = Math.pow(pulse, 1.3) * 0.48;
+      Object.assign(tl, { x: -0.22, y: 0.12 + pulse * 0.16, z: -0.44, rx: 0.92 + pulse * 0.35, ry: 0.12, rz: 0.22, wrx: 0, wrz: 0 });
+      Object.assign(tr, { x: 0.22, y: 0.12 + pulse * 0.16, z: -0.44, rx: 0.92 + pulse * 0.35, ry: -0.12, rz: -0.22, wrx: 0, wrz: 0 });
+      tcam.y = pulse * 0.08;
+      tcam.pitch = 0.08 * pulse;
+      Object.assign(tav, {
+        torsoX: -0.12 + pulse * 0.14,
+        lShX: 2.35 + pulse * 0.65, lShZ: -0.35, lElX: 0.18,
+        rShX: 2.35 + pulse * 0.65, rShZ: 0.35, rElX: 0.18,
+      });
+      dampSpeed = 24;
+      avDampSpeed = 24;
     } else if (act === 'jizo') {
-      Object.assign(tl, { x: -0.36, y: -0.60, z: -0.30, rx: -0.45, ry: 0, rz: 0, wrx: 0, wrz: 0 });
-      Object.assign(tr, { x: 0.36, y: -0.60, z: -0.30, rx: -0.45, ry: 0, rz: 0, wrx: 0, wrz: 0 });
+      // ==================== 【🗿 地蔵（抱臂冷静站桩 · 看周围狂沸）】 ====================
+      Object.assign(tl, { x: -0.38, y: -0.62, z: -0.28, rx: -0.45, ry: 0, rz: 0, wrx: 0, wrz: 0 });
+      Object.assign(tr, { x: 0.38, y: -0.62, z: -0.28, rx: -0.45, ry: 0, rz: 0, wrx: 0, wrz: 0 });
       Object.assign(tcam, { x: 0, y: 0, pitch: 0, roll: 0 });
       Object.assign(tav, {
         torsoX: 0, torsoY: 0, torsoZ: 0,
-        lShX: 0.02, lShZ: -0.04, lElX: 0.04,
-        rShX: 0.02, rShZ: 0.04, rElX: 0.04,
+        lShX: 0.65, lShZ: 0.42, lElX: 1.55,
+        rShX: 0.65, rShZ: -0.42, rElX: 1.55,
       });
       dampSpeed = 10;
       avDampSpeed = 10;

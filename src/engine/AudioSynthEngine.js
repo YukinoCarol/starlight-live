@@ -514,6 +514,44 @@ export class AudioSynthEngine {
         this._beep(now + off, 2715, 2810, 0.18, 'triangle', 0.16, bus);
       });
       this.triggerKick(now + 0.08, 0.52, bus);
+    } else if (type === 'co2') {
+      // 舞台前沿高压 CO2 气柱喷射音效（白噪声带通下扫嘶吼！）
+      if (this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.Q.value = 1.2;
+        filter.frequency.setValueAtTime(3800, now);
+        filter.frequency.exponentialRampToValueAtTime(950, now + 1.15);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.46, now + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(bus);
+        src.start(now);
+        src.stop(now + 1.28);
+      }
+      this.triggerKick(now, 0.55, bus);
+    } else if (type === 'wod_horn') {
+      // 死墙 Wall of Death 开阵低沉铜管轰鸣 + 暴冲鼓点！
+      this._beep(now, 92, 68, 0.85, 'sawtooth', 0.24, bus);
+      this._beep(now, 138, 104, 0.85, 'sawtooth', 0.16, bus);
+      this.triggerKick(now, 0.85, bus);
+      this.playCrowdCheer(now + 0.08, 2.6, 0.34, bus);
+    } else if (type === 'aiaiai') {
+      // 中心アイアイアイ 齐声欢呼节拍律动！
+      [0, 0.26, 0.52, 0.78].forEach((off, idx) => {
+        this.triggerClap(now + off, 0.28, bus);
+        this._beep(now + off, midiToFreq(idx % 2 === 0 ? 69 : 74), midiToFreq(idx % 2 === 0 ? 74 : 76), 0.14, 'triangle', 0.15, bus);
+      });
+      this.playCrowdCheer(now, 2.2, 0.30, bus);
+    } else if (type === 'highfive') {
+      // 清脆击掌双拍！
+      this.triggerClap(now, 0.42, bus);
+      this.triggerClap(now + 0.09, 0.36, bus);
     } else if (type === 'pit_roar') {
       this.triggerKick(now, 0.76, bus);
       this.triggerKick(now + 0.20, 0.68, bus);

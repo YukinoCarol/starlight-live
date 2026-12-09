@@ -182,6 +182,8 @@ export class LiveStageEngine {
     this.confettiData = [];
     this.heartParticles = [];
     this.shockwaves = [];
+    this.co2Plumes = [];
+    this.crowdStats = { airborneCount: 0, liftedCount: 0, wodPhase: null };
     this.impactShakeTimer = 0;
     this.impactShakeAmp = 0;
     this.lastHcImpactMs = 0;
@@ -189,6 +191,7 @@ export class LiveStageEngine {
     this.onHardcoreImpact = null;
     this.onSecurityEvent = null;
     this.onFrontBrawl = null;
+    this.onWodClash = null;
     this.heartTex = createHeartSpriteTexture();
     this.stageScreen = createStageScreenCanvas();
     this.mainScreenMesh = null;
@@ -199,6 +202,12 @@ export class LiveStageEngine {
     this.crowdSystem = new CrowdSystem(this.crowdGroup);
     this.crowdSystem.onCrowdClashPos = (pos, col) => {
       this.spawnShockwave(pos, col || '#f97316', 1.45);
+    };
+    this.crowdSystem.onWodClash = (pos) => {
+      this.spawnShockwave(pos, '#ef4444', 4.6);
+      this.triggerImpactShake(0.24, 0.45);
+      this.triggerCo2Jets();
+      this.onWodClash?.();
     };
     this.crowdSystem.onSecurityEvent = (ev) => {
       if (ev.type === 'grab') {
@@ -553,6 +562,38 @@ export class LiveStageEngine {
     return this.crowdSystem.triggerMonkeyRaid();
   }
 
+  getCrowdStats() {
+    return this.crowdStats;
+  }
+
+  // 舞台前沿高压 CO2 气柱喷射特效（6 门垂直气柱伴随雾化膨胀与淡出，吸收自 HEROINES LIVE！）
+  triggerCo2Jets() {
+    if (!this.venue || !this.fxGroup) return;
+    const span = Math.min(12.5, (this.venue.stageWidth || 10) * 0.86);
+    const stageY = this.venue.stageHeight || 1.0;
+    const count = 6;
+    for (let i = 0; i < count; i++) {
+      const frac = count === 1 ? 0 : i / (count - 1) - 0.5;
+      const x = frac * span;
+      const geo = new THREE.ConeGeometry(0.46, 4.2, 12, 1, true);
+      geo.translate(0, 2.1, 0);
+      const mat = new THREE.MeshBasicMaterial({
+        color: '#e0f2fe',
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, stageY, 2.12);
+      mesh.rotation.x = 0.14; // 略微朝观众席斜喷气浪！
+      mesh.scale.set(0.35, 0.08, 0.35);
+      this.fxGroup.add(mesh);
+      this.co2Plumes.push({ mesh, age: 0, dur: 1.35 + (i % 2) * 0.14, seed: i * 1.3 });
+    }
+  }
+
   triggerImpactShake(amp = 0.12, dur = 0.2) {
     this.impactShakeAmp = Math.max(this.impactShakeAmp, amp);
     this.impactShakeTimer = Math.max(this.impactShakeTimer, dur);
@@ -659,6 +700,10 @@ export class LiveStageEngine {
       ? 3.2
       : longWotagei.includes(actionId)
       ? 3.6
+      : actionId === 'highfive'
+      ? 1.25
+      : actionId === 'center_aiaiai'
+      ? 10.5
       : actionId === 'dogeza_kecha'
       ? 2.8
       : actionId === 'jizo'
@@ -720,6 +765,14 @@ export class LiveStageEngine {
       this.crowdSystem.setMode('circle_ccw', 13.0);
     } else if (actionId === 'mosh') {
       this.crowdSystem.setMode('mosh', 12.0);
+    } else if (actionId === 'wall_of_death') {
+      this.specialPose = { type: null, timer: 0 };
+      this.crowdSystem.setMode('wall_of_death', 11.0);
+    } else if (actionId === 'center_aiaiai') {
+      this.specialPose = { type: null, timer: 0 };
+      this.crowdSystem.setMode('center_aiaiai', 11.0);
+    } else if (actionId === 'highfive') {
+      this.spawnShockwave({ x: this.playerPos.x, y: (this.area?.elevation || 0) + 1.35, z: this.playerPos.z - 0.35 }, '#facc15', 1.35);
     } else if (actionId === 'hardcore_pit') {
       this.specialPose = { type: null, timer: 0 };
       this.crowdSystem.setMode('hardcore_pit', 24.0);
@@ -1958,6 +2011,11 @@ export class LiveStageEngine {
     } else {
       this.isSecurityEscorting = false;
     }
+    if (res) {
+      this.crowdStats.airborneCount = res.airborneCount || 0;
+      this.crowdStats.liftedCount = res.liftedCount || 0;
+      this.crowdStats.wodPhase = res.wodPhase || null;
+    }
   }
 
   _updateEffects(dt, elapsed, energy, beatPhase, isOchisabi) {
@@ -2017,6 +2075,24 @@ export class LiveStageEngine {
         this.fxGroup.remove(h.sprite);
         h.sprite.material.dispose();
         this.heartParticles.splice(i, 1);
+      }
+    }
+
+    // 舞台前沿高压 CO2 气柱喷射动画
+    for (let i = this.co2Plumes.length - 1; i >= 0; i--) {
+      const p = this.co2Plumes[i];
+      p.age += dt;
+      const t = Math.min(1, p.age / p.dur);
+      const rise = Math.min(1, t / 0.16);
+      const fade = t < 0.6 ? 1 : Math.max(0, 1 - (t - 0.6) / 0.4);
+      const wobble = 1 + Math.sin(elapsed * 28 + p.seed) * 0.08;
+      p.mesh.scale.set((0.45 + t * 0.85) * wobble, Math.max(0.06, rise * 1.15), (0.45 + t * 0.85) * wobble);
+      p.mesh.material.opacity = fade * 0.68;
+      if (p.age >= p.dur) {
+        this.fxGroup.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        p.mesh.material.dispose();
+        this.co2Plumes.splice(i, 1);
       }
     }
 

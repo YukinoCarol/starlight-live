@@ -100,6 +100,8 @@ export default function LiveHUD({
   onUpdateCrowdPrefs,
   onToggleUnrestricted,
   securityBanner,
+  securityStrikes,
+  onTriggerCo2,
   onTriggerMonkeyRaid,
   controlPrefs,
   onUpdateControlPrefs,
@@ -654,10 +656,16 @@ export default function LiveHUD({
                         border: `1px solid ${config.unrestricted ? 'rgba(74,222,128,0.45)' : 'rgba(56,189,248,0.45)'}`,
                       }}
                     >
-                      {config.unrestricted ? '無規制 LIVE' : '規制 LIVE'}
+                      {config.unrestricted
+                        ? '無規制 LIVE'
+                        : `規制 LIVE${securityStrikes > 0 ? ` · 警告 ${securityStrikes}/2` : ''}`}
                     </span>
                     <span className="mobile-hide" style={{ fontSize: 10.5, color: '#f472b6', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                      ● SOLD OUT {venue.capacity.toLocaleString()}人
+                      {hudState.liftedCount > 0
+                        ? `🙌 リフト ${hudState.liftedCount}人`
+                        : hudState.airborneCount > 0
+                        ? `⚡ 空中 ${hudState.airborneCount}人`
+                        : `● SOLD OUT ${venue.capacity.toLocaleString()}人`}
                     </span>
                   </div>
                   <div className="score-row">
@@ -1047,14 +1055,18 @@ export default function LiveHUD({
                 </div>
               )}
 
-              {/* 黑衣大檐帽 SECURITY 规制抓捕 / 架出场红蓝警示横幅！ */}
+              {/* 黑衣大檐帽 SECURITY 规制警告 / 抓捕 / 架出场红蓝警示横幅！ */}
               {securityBanner && (
                 <div className="security-alert-banner">
-                  <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 2, color: '#fca5a5' }}>
-                    🚨 SECURITY ENFORCEMENT · 规制场安保出动 🚨
+                  <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 2, color: securityBanner.phase === 'warn' ? '#fde047' : '#fca5a5' }}>
+                    {securityBanner.phase === 'warn'
+                      ? '⚠ SECURITY WARNING 1/2 · 规制场初犯警告 ⚠'
+                      : '🚨 SECURITY ENFORCEMENT · 规制场安保出动 🚨'}
                   </div>
                   <div style={{ fontSize: 18, fontWeight: 900, marginTop: 4, color: '#ffffff' }}>
-                    {securityBanner.phase === 'chase'
+                    {securityBanner.phase === 'warn'
+                      ? `警告 1/2：检测到违规「${securityBanner.reason}」，再犯一次将被黑衣安保强制架出场！`
+                      : securityBanner.phase === 'chase'
                       ? `⚠ 违规行为：${securityBanner.reason}！黑衣安保正在全速抓捕！`
                       : securityBanner.phase === 'grab'
                       ? `🛡 已被黑衣大檐帽安保架住双臂！正在规制拖离内场...`
@@ -1141,7 +1153,7 @@ export default function LiveHUD({
                 {drawerOpen && (
                   <div className="motion-drawer scroll-thin" style={{ maxHeight: 330 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <strong style={{ fontSize: 13, color: '#fbcfe8' }}>✦ 精选打Call・ヲタ芸・突围动作库 (21)</strong>
+                      <strong style={{ fontSize: 13, color: '#fbcfe8' }}>✦ 精选打Call・ヲタ芸・开圈死墙动作库 (25)</strong>
                       <button className="btn btn-sm" onClick={() => setDrawerOpen(false)}>
                         关闭
                       </button>
@@ -1356,20 +1368,39 @@ export default function LiveHUD({
                   </div>
                 )}
 
-                {/* 动态情景连携条（按当前状态智能只显示 1 条：开圈连携 / 空中连携 / マサイ连跳连携 / 杆位专属 / 落ちサビ专属！） */}
+                {/* 动态情景连携条（开圈后无缝解锁：开死墙 / 中心アイアイアイ / 騎馬戦 / ハーコー / 空中连携 / 杆位专属！） */}
                 {activeFloorEvent === 'mosh' ? (
                   <div className="context-combo-bar combo-chain-bar">
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'wall_of_death', label: '🧱 开死墙 / WOD', points: 340 })}>🧱 开死墙</button>
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 中心アイアイアイ', points: 300 })}>🫶 中心アイアイ</button>
                     <button className="masai-chip on" onClick={() => onCavalryRespond('ride')}>⚔ 騎馬に乗る</button>
-                    <button className="masai-chip" onClick={() => onAction({ id: 'circle_cw', label: 'サークル开圈 ↻', points: 280 })}>🌀 转サークル</button>
-                    <button className="masai-chip hold" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ 进圈ハーコー</button>
-                    <button className="masai-chip" onClick={() => onAction({ id: 'dive', label: 'ダイブ / Dive', points: 350 })}>↗ 冲浪ダイブ</button>
+                    <button className="masai-chip" onClick={() => onAction({ id: 'circle_cw', label: '🌀 サークル开圈 ↻', points: 280 })}>🌀 转サークル</button>
+                    <button className="masai-chip" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ ハーコー</button>
                   </div>
                 ) : activeFloorEvent === 'circle_cw' || activeFloorEvent === 'circle_ccw' ? (
                   <div className="context-combo-bar combo-chain-bar">
-                    <button className="masai-chip hold" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ 进圈ハーコー</button>
-                    <button className="masai-chip" onClick={() => onAction({ id: 'mosh', label: 'モッシュ / Mosh', points: 260 })}>⚔ 转モッシュ</button>
-                    <button className="masai-chip" onClick={() => onAction({ id: 'surf', label: 'サーフ / Surf', points: 320 })}>≈ 扑入サーフ</button>
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'wall_of_death', label: '🧱 开死墙 / WOD', points: 340 })}>🧱 开死墙</button>
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 中心アイアイアイ', points: 300 })}>🫶 中心アイアイ</button>
+                    <button className="masai-chip on" onClick={() => onCavalryRespond('ride')}>⚔ 騎馬に乗る</button>
+                    <button className="masai-chip" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ ハーコー</button>
                     <button className="masai-chip" onClick={onReverseCircle}>⇄ 逆回転</button>
+                  </div>
+                ) : activeFloorEvent === 'wall_of_death' ? (
+                  <div className="context-combo-bar combo-chain-bar">
+                    <span style={{ fontSize: 10, fontWeight: 900, color: '#fca5a5', whiteSpace: 'nowrap' }}>
+                      {hudState.wodPhase === 'split' ? '🧱 左右列阵中!' : hudState.wodPhase === 'clash' ? '💥 死墙对撞!!' : '⚡ 全员狂跳!'}
+                    </span>
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 中心アイアイアイ', points: 300 })}>🫶 中心アイアイ</button>
+                    <button className="masai-chip on" onClick={() => onCavalryRespond('ride')}>⚔ 騎馬に乗る</button>
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ ハーコー</button>
+                    <button className="masai-chip" onClick={onEndFloorEvent}>終了</button>
+                  </div>
+                ) : activeFloorEvent === 'center_aiaiai' ? (
+                  <div className="context-combo-bar combo-chain-bar">
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 中心アイアイアイ', points: 160 })}>🫶 喊アイアイ!</button>
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'wall_of_death', label: '🧱 开死墙 / WOD', points: 340 })}>🧱 转开死墙</button>
+                    <button className="masai-chip on" onClick={() => onAction({ id: 'circle_cw', label: '🌀 サークル开圈 ↻', points: 280 })}>🌀 转サークル</button>
+                    <button className="masai-chip" onClick={onEndFloorEvent}>終了</button>
                   </div>
                 ) : activeFloorEvent === 'surf' ? (
                   <div className="context-combo-bar combo-chain-bar">
@@ -1505,7 +1536,7 @@ export default function LiveHUD({
                     className={`masai-chip ${drawerOpen ? 'on' : ''}`}
                     onClick={() => setDrawerOpen((v) => !v)}
                   >
-                    {drawerOpen ? '▾ 动作库' : '▴ 动作库'}<span className="kb-key">(21)</span>
+                    {drawerOpen ? '▾ 动作库' : '▴ 动作库'}<span className="kb-key">(25)</span>
                   </button>
                 </div>
 
@@ -1905,9 +1936,18 @@ export default function LiveHUD({
               </div>
 
               <div className="section-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <button className="btn btn-primary" onClick={onTriggerConfetti}>
-                  <Sparkles size={15} /> 发射彩带 / 金银丝礼炮！
-                </button>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <button className="btn btn-primary btn-sm" onClick={onTriggerConfetti}>
+                    <Sparkles size={14} /> 彩带礼炮
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    style={{ borderColor: '#38bdf8', color: '#bae6fd' }}
+                    onClick={onTriggerCo2}
+                  >
+                    💨 CO2 气柱
+                  </button>
+                </div>
                 <button className="btn" onClick={onToggleMute}>
                   {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
                   {muted ? '当前已静音（点击恢复声音）' : '演出现场音频 ON'}

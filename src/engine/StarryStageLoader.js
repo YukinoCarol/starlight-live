@@ -479,10 +479,17 @@ export async function loadStarryVenueIntoGroup(venue, targetGroup, options = {})
   const sideScreenMeshes = [];
   let frontRailCount = 0;
 
-  // 逐个构建场馆实体（跳过过远的 NEO BAR 小屋装饰以保持大屋帧率超高流畅）
+  // 逐个构建场馆实体：
+  // 1) 普通标准场馆自动过滤掉 STARRY 工作台残留的生诞/舞美示例素材（罗马柱/浮云/气球柱/蝴蝶结等），仅 keepScenery:true 的生诞特装场保留
+  // 2) NEO BAR 大屋自动过滤掉远端无关的「小屋」(neo-small-*) 房间模型，避免俯瞰/全景杂乱并大幅提帧！
+  const keepScenery = Boolean(cfg.keepScenery);
   const objects = Array.isArray(data.objects) ? data.objects : [];
   for (const obj of objects) {
     if (obj.hidden) continue;
+    if (!keepScenery && obj.kind === 'scenery') continue;
+    if (stageId === 'neo-bar' && ((obj.id || '').startsWith('neo-small-') || (obj.name || '').startsWith('小屋'))) {
+      continue;
+    }
     const { root, screenSurface } = await buildStageObject(stageId, obj, data.sources, {
       mainScreenId: cfg.mainScreenId,
       sideScreenIds: cfg.sideScreenIds || [],

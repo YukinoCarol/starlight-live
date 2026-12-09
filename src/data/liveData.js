@@ -200,6 +200,7 @@ export const VENUES = [
     accent: '#f472b6',
     starry: {
       file: 'lianlian-birthday.stage',
+      keepScenery: true,
       stageCenterX: 0,
       stageFrontY: 32.1,
       frontRailY: 31.05,
@@ -635,6 +636,8 @@ export const SUSTAINED_MOTION_IDS = new Set([
   'send_heart',
   'furicopy',
   'clap',
+  'jizo',
+  'katakumi',
 ]);
 
 export const MOTION_CATEGORIES = [
@@ -649,6 +652,8 @@ export const MOTION_CATEGORIES = [
       { id: 'send_heart', label: '♡ ハートを送る', sub: '持续双手比心 · 触发确定 Res', sustain: true, requiresFloor: false, requiresUnrestricted: false, points: 180 },
       { id: 'furicopy', label: '振りコピ', sub: '循环 4 段 8 拍偶像编舞翻跳', sustain: true, requiresFloor: false, requiresUnrestricted: false, points: 150 },
       { id: 'clap', label: 'PPPH クラップ', sub: '循环三连击掌 + 高举欢呼', sustain: true, requiresFloor: false, requiresUnrestricted: false, points: 130 },
+      { id: 'katakumi', label: '🤝 肩組み / 勾肩', sub: '与左右厄介勾肩搭背整齐横摇', sustain: true, requiresFloor: true, requiresUnrestricted: false, points: 175 },
+      { id: 'jizo', label: '🗿 地蔵 / Jizo', sub: '抱臂冷静站桩 · 看周围狂沸', sustain: true, requiresFloor: false, requiresUnrestricted: false, points: 80 },
     ],
   },
   {
@@ -666,15 +671,17 @@ export const MOTION_CATEGORIES = [
   },
   {
     id: 'floor_wild',
-    title: '03｜フロア突围・内场整活 (7)',
+    title: '03｜フロア突围・开圈高潮整活 (9)',
     items: [
+      { id: 'circle_cw', label: '🌀 サークル开圈 ↻', sub: '全内场开圈（可接死墙/中心アイアイ/骑马）', requiresFloor: true, requiresUnrestricted: true, points: 280 },
+      { id: 'wall_of_death', label: '🧱 开死墙 / WOD', sub: '左右列阵分海 → 全场爆裂对撞！', requiresFloor: true, requiresUnrestricted: true, points: 340 },
+      { id: 'center_aiaiai', label: '🫶 中心アイアイアイ', sub: '围圈向心涌入齐喊 あーいあい！', requiresFloor: true, requiresUnrestricted: true, points: 300 },
       { id: 'lift', label: '🙌 リフト / Lift', sub: '踩背托举起飞（可接ダイブ/サーフ）', requiresFloor: true, requiresUnrestricted: true, points: 300 },
       { id: 'elbow_push', label: '💪 开肘推开 / 肘押し', sub: '双肘横推冲开挡路观众 (B)', requiresFloor: true, requiresUnrestricted: false, points: 160 },
+      { id: 'highfive', label: '✋ ハイタッチ / 击掌', sub: '与周围同担激情击掌沸腾', requiresFloor: true, requiresUnrestricted: false, points: 160 },
       { id: 'twostep', label: 'ツーステ / Two-Step', sub: '左右交叉滑步踢踏带动全场', requiresFloor: true, requiresUnrestricted: false, points: 185 },
       { id: 'oshijump', label: '推しジャン', sub: '推唱段单发超高直跳伸臂', requiresFloor: false, requiresUnrestricted: false, points: 195 },
-      { id: 'circle_cw', label: 'サークル开圈 ↻', sub: '全内场 85% 高速开圈(可接ハーコー)', requiresFloor: true, requiresUnrestricted: true, points: 280 },
       { id: 'compress', label: '圧縮', sub: '全场向前挤压突进最前区', requiresFloor: true, requiresUnrestricted: true, points: 230 },
-      { id: 'jizo', label: '地蔵 / Jizo', sub: '双手贴腿面无表情冷静站桩', requiresFloor: false, requiresUnrestricted: false, points: 80 },
     ],
   },
 ];

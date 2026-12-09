@@ -90,6 +90,9 @@ export default function App() {
   const crowdPrefsRef = useRef(crowdPrefs);
   crowdPrefsRef.current = crowdPrefs;
   const [securityBanner, setSecurityBanner] = useState(null); // null | { phase, reason }
+  const [securityStrikes, setSecurityStrikes] = useState(0);
+  const securityStrikesRef = useRef(0);
+  securityStrikesRef.current = securityStrikes;
   const [autoCamPrefs, setAutoCamPrefs] = useState({ beats: 0, smooth: true });
   const [masaiJumpPower, setMasaiJumpPower] = useState(1.0);
   const [masaiUi, setMasaiUi] = useState(null);
@@ -393,6 +396,12 @@ export default function App() {
       else if (moveId === 'hc_spinkick') audioEngine.playSfx('kick_whoosh');
       else audioEngine.playSfx('punch');
     };
+    eng.onWodClash = () => {
+      audioEngine.playSfx('co2');
+      audioEngine.playSfx('pit_roar');
+      showToast('💥 死墙 Wall of Death 暴烈中心对撞！！舞台 CO2 气柱喷射！！');
+      pushCrowdShout('ウォー・オブ・デス突撃ああああ！！💥💨');
+    };
     eng.onSecurityEvent = (ev) => {
       if (ev.type === 'chase') {
         audioEngine.playSfx('whistle_eject');
@@ -621,11 +630,13 @@ export default function App() {
             : currentSong.duration || 110;
         const sec = getSongSection(beat.elapsed, dur);
 
-        // 终极副歌自动发射一次彩带庆祝！
+        // 终极副歌自动发射一次彩带 + CO2 气柱庆祝！
         if (sec.id === 'final' && !climaxConfettiFiredRef.current) {
           climaxConfettiFiredRef.current = true;
           engineRef.current?.triggerConfetti();
+          engineRef.current?.triggerCo2Jets();
           audioEngine.playSfx('confetti');
+          audioEngine.playSfx('co2');
         }
 
         // 更新舞台主屏信息
@@ -639,12 +650,16 @@ export default function App() {
           accent: selectedVenue.accent,
         });
 
+        const cStats = engineRef.current?.getCrowdStats?.() || {};
         setHudState((prev) => ({
           ...prev,
           beatInBar: beat.beatInBar,
           elapsed: beat.elapsed,
           duration: dur,
           section: sec,
+          airborneCount: cStats.airborneCount || 0,
+          liftedCount: cStats.liftedCount || 0,
+          wodPhase: cStats.wodPhase || null,
         }));
         const mUi = engineRef.current?.getMasaiUiState();
         if (mUi) setMasaiUi({ ...mUi });
@@ -671,6 +686,8 @@ export default function App() {
     audioEngine.unlock();
     setAudioSuspended(audioEngine.getAudioState() === 'suspended');
     setSustainedMotion(null);
+    setSecurityStrikes(0);
+    setSecurityBanner(null);
     engineRef.current?.setSustainedMotion(null);
     setHudState({
       score: 0,
@@ -727,6 +744,13 @@ export default function App() {
           audioEngine.playSfx('call');
           showToast(`🙏 ${item.label} 持续保持中（再次点击取消）`);
           pushCrowdShout(`${oshiMember.name}〜〜！！全力ケチャ！！`);
+        } else if (item.id === 'katakumi') {
+          audioEngine.playSfx('call');
+          showToast('🤝 肩組み保持中！与左右同担勾肩搭背整齐横摇（再点取消）');
+          pushCrowdShout('隣と肩組んで揺れろおおお！！🤝');
+        } else if (item.id === 'jizo') {
+          showToast('🗿 地蔵模式保持中！抱臂冷静站桩看周围狂沸（再点取消）');
+          pushCrowdShout('隣に最強の地蔵いて草！！🗿');
         } else {
           audioEngine.playSfx('call');
           showToast(`✦ ${item.label} 持续保持中（再次点击取消）`);
@@ -755,16 +779,39 @@ export default function App() {
       const judge = audioEngine.judgeTiming();
       engineRef.current?.triggerAction(item.id);
 
-      // 规制场强行违规（起飞/冲浪/跳水/开圈/莫什/打拳）：允许强行起手，但若安保力度 > 0 则黑衣大檐帽安保立刻吹哨冲来抓捕架出场！
-      const BANNED_IN_REGULATED = new Set(['lift', 'surf', 'dive', 'mosh', 'circle_cw', 'circle_ccw', 'hardcore_pit', ...HARDCORE_MOVE_IDS]);
+      // 规制场强行违规（起飞/冲浪/跳水/开圈/死墙/中心アイアイ/莫什/打拳）：
+      // 安保力度 1~2 为「1次警告 → 2次黑衣安保强制架出场」（吸收自 HEROINES LIVE）；安保力度 3 铁腕则初犯即刻秒抓！
+      const BANNED_IN_REGULATED = new Set([
+        'lift', 'surf', 'dive', 'mosh', 'circle_cw', 'circle_ccw',
+        'wall_of_death', 'center_aiaiai', 'hardcore_pit', ...HARDCORE_MOVE_IDS,
+      ]);
       if (!configRef.current.unrestricted && crowdPrefsRef.current.securityLevel > 0 && BANNED_IN_REGULATED.has(item.id)) {
-        engineRef.current?.triggerSecurityArrest(item.label || item.id);
+        const secLv = crowdPrefsRef.current.securityLevel;
+        const nextStrike = securityStrikesRef.current + 1;
+        if (secLv < 3 && nextStrike === 1) {
+          setSecurityStrikes(1);
+          audioEngine.playSfx('whistle_eject');
+          setSecurityBanner({ phase: 'warn', reason: item.label || item.id });
+          showToast(`⚠ SECURITY 警告 1/2：规制场禁止「${item.label}」！再犯将强制架出场！`);
+          pushCrowdShout('ピーッ！！1回目警告来た！次やったら退場だぞ！！⚠');
+          window.clearTimeout(window.__secBannerTimer);
+          window.__secBannerTimer = window.setTimeout(() => setSecurityBanner(null), 3200);
+        } else {
+          setSecurityStrikes(0);
+          engineRef.current?.triggerSecurityArrest(item.label || item.id);
+        }
       }
 
       if (['jump', 'oshijump', 'masai', 'dive'].includes(item.id)) {
         audioEngine.playSfx('jump');
       } else if (item.id === 'elbow_push') {
         audioEngine.playSfx('shove');
+      } else if (item.id === 'wall_of_death') {
+        audioEngine.playSfx('wod_horn');
+      } else if (item.id === 'center_aiaiai') {
+        audioEngine.playSfx('aiaiai');
+      } else if (item.id === 'highfive') {
+        audioEngine.playSfx('highfive');
       } else if (item.id === 'hardcore_pit' || item.id === 'mosh') {
         audioEngine.playSfx('pit_roar');
       } else if (item.id === 'hc_spinkick') {
@@ -796,9 +843,28 @@ export default function App() {
         const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
         if (overviewIdx >= 0) setCamModeIdx(overviewIdx);
         setActiveFloorEvent(item.id);
-        showToast(`🌀 全场 85% 观众 ${item.id === 'circle_cw' ? '顺时针' : '逆时针'}高速大开圈！(可点「⚡ ピットでハーコー」进圈打拳！)`);
+        showToast(`🌀 全场 85% 观众 ${item.id === 'circle_cw' ? '顺时针' : '逆时针'}开圈！(下方可无缝连携：开死墙 / 中心アイアイ / 騎馬戦 / ハーコー！)`);
         window.clearTimeout(window.__floorEvTimer);
         window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 13000);
+      } else if (item.id === 'wall_of_death') {
+        const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
+        if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
+        setActiveFloorEvent('wall_of_death');
+        showToast('🧱 开死墙 Wall of Death！全场左右分海列阵煽动 → 2.4 秒后暴烈中心对撞！！');
+        pushCrowdShout('左右に割れろ！！壁作れ！！ウォー・オブ・デス！！🧱');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 11000);
+      } else if (item.id === 'center_aiaiai') {
+        const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
+        if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
+        setActiveFloorEvent('center_aiaiai');
+        showToast('🫶 中心アイアイアイ！全场围圈向心涌入高举双臂齐喊「あーい！あい！あい！」');
+        pushCrowdShout('中心集まれ！！あーい！あーい！あーい！あーい！！🫶');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 11000);
+      } else if (item.id === 'highfive') {
+        showToast('✋ 与周围同担激情击掌！！全场氛围瞬间拉满！');
+        pushCrowdShout('イェーイ！！ハイタッチ最高！！✋');
       } else if (item.id === 'mosh') {
         setActiveFloorEvent('mosh');
         const tpIdx = CAMERA_MODES.findIndex((m) => m.id === 'tp');
@@ -1571,6 +1637,12 @@ export default function App() {
           onUpdateCrowdPrefs={(patch) => setCrowdPrefs((prev) => ({ ...prev, ...patch }))}
           onToggleUnrestricted={(val) => setConfig((prev) => ({ ...prev, unrestricted: val }))}
           securityBanner={securityBanner}
+          securityStrikes={securityStrikes}
+          onTriggerCo2={() => {
+            engineRef.current?.triggerCo2Jets();
+            audioEngine.playSfx('co2');
+            showToast('💨 舞台前沿 6 门高压 CO2 气柱喷射！！');
+          }}
           onTriggerMonkeyRaid={() => {
             const ok = engineRef.current?.triggerMonkeyRaid();
             if (ok) showToast('🐒 已触发后区猴子暴走冲前排！前管＆壁子迎面开肘拦截！');
