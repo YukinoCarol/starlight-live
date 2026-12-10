@@ -955,6 +955,26 @@ export const CN_IDOL_GROUPS = [
       { name: '橋本あみ', en: 'Ami', color: '#ff5ca8', colorName: '粉色' },
     ]),
   },
+  {
+    id: 'jp-orchestratokyo',
+    agencyId: 'jp-hit',
+    agencyName: '日系实力派金曲',
+    name: 'THE ORCHESTRA TOKYO',
+    city: '东京 / 地偶神曲原唱',
+    tag: 'オーケストラトウキョウ · STRiNGS原唱',
+    tagline: '以现象级地下偶像金曲《STRiNGS》闻名的东京实力派四人偶像团体',
+    weiboHandle: '@OrchestraTokyo',
+    weiboUrl: 'https://s.weibo.com/user?q=THE%20ORCHESTRA%20TOKYO',
+    source: 'THE ORCHESTRA TOKYO 官方资料',
+    themeColor: '#a855f7',
+    aliases: ['the orchestra tokyo', 'orchestra tokyo', 'オーケストラトウキョウ', 'オケトー', 'strings', '平澤芽衣', '楠ろあ', '流川乃莉子', '裕木真生'],
+    members: makeMembers('otk', [
+      { name: '平澤芽衣 (Mei)', en: 'Mei', color: '#f8fafc', colorName: '纯白色' },
+      { name: '楠ろあ (Roa)', en: 'Roa', color: '#22c55e', colorName: '翠绿色' },
+      { name: '流川乃莉子 (Noriko)', en: 'Noriko', color: '#ef4444', colorName: '赤红色' },
+      { name: '裕木真生 (Mai)', en: 'Mai', color: '#a855f7', colorName: '星云紫' },
+    ]),
+  },
 ];
 
 // 从文本/颜色词/Emoji 推断精确 HEX 与应援色名
