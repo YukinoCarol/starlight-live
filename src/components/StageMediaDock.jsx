@@ -1,18 +1,21 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, ExternalLink, Headphones, Music, Tv } from 'lucide-react';
+import { ChevronDown, ChevronUp, ExternalLink, Headphones, Maximize2, Minimize2, Music, Tv } from 'lucide-react';
 import { buildBiliEmbedUrl, buildNeteaseEmbedUrl } from '../utils/mediaLinkParser';
 
 /**
- * 非遮挡式官方真原唱 / MV 贴边悬浮播放坞（手机端 iOS/Android & 电脑端全通！）
- * - 支持 Bilibili 官方 HTML5 播放器（可一键折叠成「🎧 仅听原声」极简条，iframe 常驻不中断音频！）
- * - 支持网易云音乐官方外链播放器（单曲原声直播，不遮挡 3D 舞台与人物）
- * - 支持「后台听歌静音节拍同步」模式（手机后台播 QQ/网易云 App，前台按 BPM 同步应援）
+ * 官方真原唱 / B站MV 悬浮播放坞（支持一键在「📌 左上得分卡下方」与「📺 3D 舞台大屏」之间切换！）
+ * - 支持 Bilibili 官方 HTML5 播放器 & 网易云音乐官方外链播放器（手机/电脑全端零后端可用）
+ * - 点「📺 舞台大屏」直接贴合投射到 3D 舞台 LED 主屏幕区域；点「📌 收回浮窗」切回左上角不挡视野！
+ * - 点「仅听」收起视频画面并保持 iframe 常驻挂载，真原声绝不中断！
  */
 export default function StageMediaDock({
   activeSource, // { kind: 'embed-bili' | 'embed-netease' | 'bg-sync', title, bvid, aid, page, neteaseId, sourceUrl, bpm, hasBili, hasNetease }
-  audioSourcePref, // 'official' | 'netease' | 'bili' | 'synth' | 'bg-sync'
+  audioSourcePref,
   onSwitchAudioSource,
   onTapBpm,
+  dockOnStage = false,
+  onToggleDockOnStage,
+  stageScreenRect = null,
   compactMobile = false,
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -34,32 +37,83 @@ export default function StageMediaDock({
     ? buildNeteaseEmbedUrl(activeSource.neteaseId, true)
     : '';
 
-  const biliW = compactMobile ? 210 : 272;
-  const biliH = compactMobile ? 118 : 153;
-  const neteaseW = compactMobile ? 242 : 296;
-  const neteaseH = 86;
+  // 当「📺 舞台大屏」模式激活且未折叠时，自动贴合 3D 舞台大屏实时投影矩形（若机位偏转出屏则优雅居中置顶兜底）
+  const onStageActive = Boolean(dockOnStage && isBili && !collapsed);
+  const hasValidRect = Boolean(stageScreenRect?.visible && stageScreenRect.width >= 160 && stageScreenRect.height >= 90);
+  const fallbackW = compactMobile ? Math.min(340, (typeof window !== 'undefined' ? window.innerWidth : 390) - 24) : 520;
+  const fallbackH = Math.round((fallbackW * 9) / 16);
+
+  const stageStyle = onStageActive
+    ? hasValidRect
+      ? {
+          position: 'fixed',
+          left: stageScreenRect.left,
+          top: stageScreenRect.top,
+          width: stageScreenRect.width,
+          zIndex: 18,
+          maxWidth: 'none',
+        }
+      : {
+          position: 'fixed',
+          left: '50%',
+          top: compactMobile ? 54 : 58,
+          transform: 'translateX(-50%)',
+          width: fallbackW,
+          zIndex: 18,
+          maxWidth: 'calc(100vw - 16px)',
+        }
+    : undefined;
+
+  const frameW = onStageActive
+    ? Math.max(160, (hasValidRect ? stageScreenRect.width : fallbackW) - 12)
+    : isBili
+    ? compactMobile
+      ? 210
+      : 272
+    : compactMobile
+    ? 242
+    : 296;
+
+  const frameH = onStageActive
+    ? Math.max(96, (hasValidRect ? stageScreenRect.height : fallbackH) - 28)
+    : isBili
+    ? compactMobile
+      ? 118
+      : 153
+    : 86;
 
   return (
     <div
-      className={`stage-media-dock ${collapsed ? 'is-collapsed' : ''} ${isBili ? 'kind-bili' : isNetease ? 'kind-netease' : 'kind-bg'}`}
+      className={`stage-media-dock ${collapsed ? 'is-collapsed' : ''} ${onStageActive ? 'on-stage-screen' : ''} ${isBili ? 'kind-bili' : isNetease ? 'kind-netease' : 'kind-bg'}`}
+      style={stageStyle}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {/* 极简顶部控制条：标明音源 + 一键折叠仅听原声 + 切音源（B站MV / 网易云 / 合成） */}
+      {/* 顶部极简控制条：一键投到舞台大屏 / 收回左上浮窗 / 仅听原声 / 切换音源 */}
       <div className="stage-media-dock-head">
         <div className="stage-media-dock-title" title={activeSource.title}>
           {isBili ? <Tv size={11} color="#f472b6" /> : isNetease ? <Music size={11} color="#f87171" /> : <Headphones size={11} color="#38bdf8" />}
           <span>
-            {isBili ? 'B站原声MV' : isNetease ? '网易云原唱' : '后台同步'} · {activeSource.title}
+            {isBili ? (onStageActive ? '舞台大屏MV' : 'B站MV') : isNetease ? '网易云原唱' : '后台同步'} · {activeSource.title}
           </span>
         </div>
         <div className="stage-media-dock-actions">
+          {isBili && !collapsed && (
+            <button
+              className={`dock-mini-btn ${onStageActive ? 'active' : ''}`}
+              onClick={() => onToggleDockOnStage?.()}
+              title={onStageActive ? '收回左上角得分卡下方浮窗' : '一键投射到 3D 舞台大屏'}
+            >
+              {onStageActive ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
+              <span>{onStageActive ? '回左上' : '投大屏'}</span>
+            </button>
+          )}
           {activeSource.hasBili && activeSource.hasNetease && (
             <button
               className="dock-mini-btn"
               onClick={() => onSwitchAudioSource?.(isBili ? 'netease' : 'bili')}
               title={isBili ? '切到网易云纯原唱（更省流）' : '切到 B站官方 MV 画面'}
             >
-              {isBili ? '切网易云' : '切B站MV'}
+              {isBili ? '网易云' : 'B站MV'}
             </button>
           )}
           <button
@@ -67,7 +121,7 @@ export default function StageMediaDock({
             onClick={() => onSwitchAudioSource?.('synth')}
             title="切回离线合成伴奏"
           >
-            切合成
+            合成
           </button>
           {activeSource.sourceUrl && (
             <button
@@ -104,20 +158,20 @@ export default function StageMediaDock({
           )}
         </div>
       ) : (
-        /* iframe 始终保持挂载，收起时仅压缩尺寸而不卸载，保证切「仅听原声」时真原唱绝不中断！ */
+        /* iframe 始终保持挂载，收起时仅压缩尺寸而不卸载，保证切「仅听原声」或切舞台大屏时音频绝不中断！ */
         <div
           className="stage-media-frame-wrap"
           style={
             collapsed
               ? { width: 1, height: 1, opacity: 0.01, overflow: 'hidden', pointerEvents: 'none' }
-              : { width: isBili ? biliW : neteaseW, height: isBili ? biliH : neteaseH }
+              : { width: frameW, height: frameH }
           }
         >
           <iframe
             key={iframeSrc}
             src={iframeSrc}
-            width={isBili ? biliW : neteaseW}
-            height={isBili ? biliH : neteaseH}
+            width={frameW}
+            height={frameH}
             frameBorder="0"
             allow="autoplay; encrypted-media; fullscreen"
             allowFullScreen
@@ -125,18 +179,20 @@ export default function StageMediaDock({
             title={activeSource.title || '官方音乐播放器'}
             style={{
               display: 'block',
+              width: '100%',
+              height: '100%',
               border: 0,
-              borderRadius: 8,
+              borderRadius: onStageActive ? 6 : 8,
               background: '#090b18',
             }}
           />
         </div>
       )}
 
-      {!collapsed && !isBgSync && (
+      {!collapsed && !isBgSync && !onStageActive && (
         <div className="stage-media-dock-tip">
           {isBili
-            ? '点播放器 ▶ 播真原声 · 点「仅听」收起画面不挡3D舞台'
+            ? '点「投大屏」一键上舞台巨幕 · 点「仅听」收起仅听原声'
             : '点左侧 ▶ 播放网易云真原唱 · 3D 灯光与打Call音效同步'}
         </div>
       )}

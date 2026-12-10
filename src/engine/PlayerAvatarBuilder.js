@@ -145,13 +145,25 @@ function createPenlightMesh(colorHex = '#ff5ca8') {
   const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.038, 0.32, 10), glowMat);
   glow.position.y = 0.20;
 
+  // UO 大闪高能橙黄放射光晕（仅在 UO 爆闪 / T 键转圈时亮起，还原现场耀眼化棒质感！）
+  const uoHaloMat = new THREE.MeshBasicMaterial({
+    color: '#ff9e2c',
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const uoHalo = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 10), uoHaloMat);
+  uoHalo.scale.set(0.75, 1.55, 0.75);
+  uoHalo.position.y = 0.21;
+
   const tipTop = new THREE.Object3D();
   tipTop.position.set(0, 0.35, 0);
   const tipBot = new THREE.Object3D();
   tipBot.position.set(0, 0.07, 0);
 
-  group.add(handle, collar, tube, glow, tipTop, tipBot);
-  return { group, tubeMat, glowMat, tipTop, tipBot };
+  group.add(handle, collar, tube, glow, uoHalo, tipTop, tipBot);
+  return { group, tubeMat, glowMat, uoHaloMat, tipTop, tipBot };
 }
 
 // ==================== 1. 第三人称/全景可见的完整 3D 玩家化身 ====================
@@ -260,6 +272,11 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
   halo.position.y = 0.03;
   root.add(halo);
 
+  // UO 暖橙色实时动态点光源（开大闪/转圈时真实照亮人物躯干与周围栏杆人群！）
+  const uoLight = new THREE.PointLight('#ff8811', 0, 5.2, 1.8);
+  uoLight.position.set(0, 1.52, -0.32);
+  root.add(uoLight);
+
   return {
     root,
     torsoPivot,
@@ -268,13 +285,16 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
     rightArm,
     leftLeg,
     rightLeg,
+    uoLight,
     setPenlightStyle: (on, dual, colorObj, uoBoost) => {
       leftArm.penlight.group.visible = on;
       rightArm.penlight.group.visible = on && dual;
+      uoLight.intensity = on && uoBoost ? 4.2 : 0;
       [leftArm.penlight, rightArm.penlight].forEach((p) => {
         p.tubeMat.color.copy(colorObj);
         p.glowMat.color.copy(colorObj);
-        p.glowMat.opacity = uoBoost ? 0.68 : 0.36;
+        p.glowMat.opacity = uoBoost ? 0.78 : 0.36;
+        if (p.uoHaloMat) p.uoHaloMat.opacity = uoBoost ? 0.56 : 0;
       });
     },
   };
@@ -371,7 +391,8 @@ export function buildFirstPersonRig() {
       [left.penlight, right.penlight].forEach((p) => {
         p.tubeMat.color.copy(colorObj);
         p.glowMat.color.copy(colorObj);
-        p.glowMat.opacity = uoBoost ? 0.72 : 0.38;
+        p.glowMat.opacity = uoBoost ? 0.82 : 0.38;
+        if (p.uoHaloMat) p.uoHaloMat.opacity = uoBoost ? 0.58 : 0;
       });
     },
   };

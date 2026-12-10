@@ -1143,6 +1143,19 @@ textarea {
 .stage-media-dock.kind-bg {
   border-color: rgba(56, 189, 248, 0.58);
 }
+.stage-media-dock.on-stage-screen {
+  padding: 4px 6px 6px;
+  border-radius: 10px;
+  background: rgba(6, 7, 16, 0.94);
+  border: 2px solid rgba(236, 72, 153, 0.78);
+  box-shadow: 0 0 36px rgba(236, 72, 153, 0.42), 0 12px 40px rgba(0, 0, 0, 0.75);
+}
+.masai-chip.uo-on {
+  background: linear-gradient(135deg, rgba(255, 123, 0, 0.92), rgba(250, 204, 21, 0.88)) !important;
+  border-color: #fde047 !important;
+  color: #fff !important;
+  box-shadow: 0 0 18px rgba(255, 136, 17, 0.85);
+}
 .stage-media-dock-head {
   display: flex;
   align-items: center;

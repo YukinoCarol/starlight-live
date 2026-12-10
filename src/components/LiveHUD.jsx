@@ -55,6 +55,12 @@ export default function LiveHUD({
   audioSourcePref,
   onSwitchAudioSource,
   onLiveTapBpm,
+  dockOnStage,
+  onToggleDockOnStage,
+  stageScreenRect,
+  uoSpinActive,
+  onUoSpin,
+  onAddCirclePeople,
   videoPaused,
   onToggleStageVideoPlay,
   showStageIdols,
@@ -772,13 +778,16 @@ export default function LiveHUD({
                   </div>
                 )}
 
-                {/* 官方真原唱 / B站MV 悬浮小屏坞（手机/电脑全端通用，不遮挡 3D 偶像，可一键收起仅听原声！） */}
+                {/* 官方真原唱 / B站MV 悬浮小屏坞（支持一键「投大屏」贴合 3D 舞台大屏，或收回左上角 / 仅听原声！） */}
                 {stageDockSource ? (
                   <StageMediaDock
                     activeSource={stageDockSource}
                     audioSourcePref={audioSourcePref}
                     onSwitchAudioSource={onSwitchAudioSource}
                     onTapBpm={onLiveTapBpm}
+                    dockOnStage={dockOnStage}
+                    onToggleDockOnStage={onToggleDockOnStage}
+                    stageScreenRect={stageScreenRect}
                     compactMobile={typeof window !== 'undefined' && window.innerWidth <= 768}
                   />
                 ) : (currentSong?.bvid || currentSong?.neteaseId) && !tabCaptureActive ? (
@@ -884,8 +893,12 @@ export default function LiveHUD({
                   <button className="hud-chip-btn desktop-only-chip" onClick={onToggleReverse} title="回头看全场荧光棒海">
                     <RotateCcw size={14} /> 回头看海
                   </button>
-                  <button className={`hud-chip-btn desktop-only-chip ${dualPenlight ? 'active' : ''}`} onClick={onToggleDualPenlight}>
-                    ✦ {dualPenlight ? 'ペンラ2本' : 'ペンラ1本'}
+                  <button
+                    className={`hud-chip-btn desktop-only-chip ${penlightOn ? 'active' : ''}`}
+                    onClick={onToggleDualPenlight}
+                    title="切换手持道具：✋ 空手 → 🔦 单棒(1本) → ✨ 双棒(2本) (快捷键 N)"
+                  >
+                    {!penlightOn ? '✋ 空手' : dualPenlight ? '✨ 双棒2本' : '🔦 单棒1本'}
                   </button>
                   <button className="hud-chip-btn desktop-only-chip" onClick={() => setImmersive(true)}>
                     <EyeOff size={14} /> 沉浸
@@ -1410,11 +1423,26 @@ export default function LiveHUD({
                   </div>
                 ) : activeFloorEvent === 'circle_cw' || activeFloorEvent === 'circle_ccw' ? (
                   <div className="context-combo-bar combo-chain-bar">
-                    <button className="masai-chip hold" onClick={() => onAction({ id: 'wall_of_death', label: '🧱 开死墙 / WOD', points: 340 })}>🧱 开死墙</button>
-                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 中心アイアイアイ', points: 300 })}>🫶 中心アイアイ</button>
-                    <button className="masai-chip on" onClick={() => onCavalryRespond('ride')}>⚔ 騎馬に乗る</button>
-                    <button className="masai-chip" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ ハーコー</button>
-                    <button className="masai-chip" onClick={onReverseCircle}>⇄ 逆回転</button>
+                    <button
+                      className="masai-chip on"
+                      onClick={() => onAddCirclePeople?.(2)}
+                      title="手动往开圈里增加 2 名观众并扩大圆圈！（快捷键 +）"
+                    >
+                      ＋ 加人 ({hudState.circleMemberCount || 8})
+                    </button>
+                    <button
+                      className="masai-chip"
+                      onClick={() => onAddCirclePeople?.(-2)}
+                      title="减少圈内人数"
+                    >
+                      －
+                    </button>
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'thundersnake', label: '⚡ 雷蛇', points: 255 })}>⚡ 雷蛇</button>
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'dragoon_spear', label: '🐉 龙矛', points: 265 })}>🐉 龙矛</button>
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'wall_of_death', label: '🧱 开死墙 / WOD', points: 340 })}>🧱 死墙</button>
+                    <button className="masai-chip" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 名古屋式アイアイ', points: 340 })}>🫶 名古屋</button>
+                    <button className="masai-chip" onClick={onReverseCircle}>⇄ 逆转</button>
+                    <button className="masai-chip" onClick={onEndFloorEvent}>解散</button>
                   </div>
                 ) : activeFloorEvent === 'wall_of_death' ? (
                   <div className="context-combo-bar combo-chain-bar">
@@ -1450,16 +1478,20 @@ export default function LiveHUD({
                 ) : activeFloorEvent === 'center_aiaiai' ? (
                   <div className="context-combo-bar combo-chain-bar">
                     <span style={{ fontSize: 10, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>
-                      {hudState.nagoyaPhase === 'solo_aiai'
-                        ? '🫶 ① 中心ソロ挥舞!'
-                        : hudState.nagoyaPhase === 'crowd_aiai'
-                        ? '🫶 ② 全员跟着アイアイ!'
+                      {hudState.nagoyaPhase === 'open_crouch'
+                        ? '🫶 ① 开圈·示意全员蹲下!'
+                        : hudState.nagoyaPhase === 'center_point_1'
+                        ? '☝ ② 中心指天 アイアイアイ!'
+                        : hudState.nagoyaPhase === 'ring_rise_1'
+                        ? '🙌 ③ 外圈起身 アイアイアイ!'
                         : hudState.nagoyaPhase === 'encore_rush'
-                        ? '📣 ③ アンコール！'
-                        : '💥 ④ 推开重开圈!'}
+                        ? '📣 ④ 冲心喊 アンコール!'
+                        : hudState.nagoyaPhase === 'push_and_center_2'
+                        ? '💥 ⑤ 推开再蹲·二次指天!'
+                        : '🔥 ⑥ 外圈二次起身收官!'}
                     </span>
-                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 名古屋式アイアイ', points: 180 })}>🫶 续轮アイアイ</button>
-                    <button className="masai-chip hold" onClick={() => onAction({ id: 'wall_of_death', label: '🧱 开死墙 / WOD', points: 340 })}>🧱 转开死墙</button>
+                    <button className="masai-chip on" onClick={() => onAddCirclePeople?.(2)}>＋加人({hudState.circleMemberCount || 8})</button>
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 名古屋式アイアイ', points: 180 })}>🫶 再来2八拍</button>
                     <button className="masai-chip" onClick={onEndFloorEvent}>終了</button>
                   </div>
                 ) : activeFloorEvent === 'surf' ? (
@@ -1564,8 +1596,28 @@ export default function LiveHUD({
                   </div>
                 ) : null}
 
-                {/* 精简工具行：连续 / 小跳 / 切推 / 完整动作库 */}
+                {/* 精简工具行：按住T大闪转圈 / 空手切棒 / 连续 / 小跳 / 切推 / 完整动作库 */}
                 <div className="masai-chips-row">
+                  <button
+                    className={`masai-chip ${uoSpinActive ? 'uo-on' : ''}`}
+                    style={{ borderColor: uoSpinActive ? '#ff8811' : 'rgba(255, 136, 17, 0.58)', color: uoSpinActive ? '#fff' : '#fdba74' }}
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      onUoSpin?.(true);
+                    }}
+                    onPointerUp={() => onUoSpin?.(false)}
+                    onPointerCancel={() => onUoSpin?.(false)}
+                    title="按住持续开大闪 UO 并高速转圈（UO グルグル · 快捷键按住 T）"
+                  >
+                    🌀 UO转<span className="kb-key"> T</span>
+                  </button>
+                  <button
+                    className={`masai-chip ${penlightOn ? 'on' : ''}`}
+                    onClick={onToggleDualPenlight}
+                    title="切换手持：✋ 空手 → 🔦 1本 → ✨ 2本 (快捷键 N)"
+                  >
+                    {!penlightOn ? '✋空手' : dualPenlight ? '✨2本' : '🔦1本'}<span className="kb-key"> N</span>
+                  </button>
                   <button
                     className={`masai-chip ${mUi.continuousLock ? 'on' : ''}`}
                     disabled={isMasaiDisabled}
@@ -1580,12 +1632,6 @@ export default function LiveHUD({
                     title="高频小跳マサイ（V 键 · 3.3次/秒 轻快连跳）"
                   >
                     小跳<span className="kb-key"> V</span>
-                  </button>
-                  <button
-                    className={`masai-chip ${mUi.handMode === 'wave' ? 'on' : ''}`}
-                    onClick={() => onMasaiCommand('toggleHandMode')}
-                  >
-                    {mUi.handMode === 'point' ? '指差し' : '手振り'}<span className="kb-key"> G</span>
                   </button>
                   <button
                     className="masai-chip"
@@ -1607,7 +1653,7 @@ export default function LiveHUD({
                     className={`masai-chip ${drawerOpen ? 'on' : ''}`}
                     onClick={() => setDrawerOpen((v) => !v)}
                   >
-                    {drawerOpen ? '▾ 动作库' : '▴ 动作库'}<span className="kb-key">(27)</span>
+                    {drawerOpen ? '▾ 动作' : '▴ 动作'}<span className="kb-key">(25)</span>
                   </button>
                 </div>
 

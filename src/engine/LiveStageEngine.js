@@ -190,6 +190,7 @@ export class LiveStageEngine {
       compressPhase: null,
       massLiftPhase: null,
       nagoyaPhase: null,
+      circleMemberCount: 8,
       secBusyCount: 0,
       secTotalCount: 0,
       npcEjectedCount: 0,
@@ -249,11 +250,14 @@ export class LiveStageEngine {
       this.onMassLiftPhase?.(phase);
     };
     this.crowdSystem.onNagoyaPhase = (phase, round, pos) => {
-      if (phase === 'push_open' && pos) {
-        this.spawnShockwave(pos, '#f472b6', 4.2);
-        this.triggerImpactShake(0.14, 0.25);
+      if (phase === 'push_and_center_2' && pos) {
+        this.spawnShockwave(pos, '#f472b6', 4.4);
+        this.triggerImpactShake(0.16, 0.28);
+      } else if ((phase === 'ring_rise_1' || phase === 'ring_rise_2') && pos) {
+        this.spawnShockwave(pos, '#38bdf8', 3.4);
+        this.triggerImpactShake(0.10, 0.18);
       } else if (phase === 'encore_rush' && pos) {
-        this.spawnShockwave(pos, '#facc15', 2.4);
+        this.spawnShockwave(pos, '#facc15', 2.8);
       }
       this.onNagoyaPhase?.(phase, round);
     };
@@ -315,10 +319,11 @@ export class LiveStageEngine {
     this.mode = 'lobby'; // lobby | se | live | finale
     this.cameraMode = 'fp'; // fp | tp | side | front | top | overview | performer
     this.effectIntensity = 1.0;
-    this.penlightOn = true;
-    this.dualPenlight = false; // 默认单棒，可切换双棒（ペンライト2本）
+    this.penlightOn = false; // 默认空手！不必手里一直举着荧光棒，随时一键切 单棒 / 双棒 / 按 T 大闪UO！
+    this.dualPenlight = false;
     this.penlightColor = new THREE.Color('#ff5ca8');
     this.uoFlashTimer = 0;
+    this.uoSpinActive = false;
     this.grippingRail = false;
 
     this.playerPos = new THREE.Vector3(0, 1.65, 8.5);
@@ -690,6 +695,75 @@ export class LiveStageEngine {
     this.crowdSystem.setMode(mode, duration);
   }
 
+  addCirclePeople(delta = 2) {
+    return this.crowdSystem.addCirclePeople(delta);
+  }
+
+  // 按住 T 键（或手机按钮）持续开大闪 UO 并高速转圈（UO グルグル）！
+  setUoSpin(active) {
+    if (active) {
+      const wasActive = this.uoSpinActive;
+      this.uoSpinActive = true;
+      this.uoFlashTimer = Math.max(this.uoFlashTimer, 6.0);
+      this.sustainedMotion = null;
+      this.actionState = { type: 'uo_spin', timer: 0, duration: 99999 };
+      if (!wasActive) {
+        this.spawnShockwave(
+          { x: this.playerPos.x, y: (this.area?.elevation || 0) + 1.35, z: this.playerPos.z - 0.3 },
+          '#ff8811',
+          2.2
+        );
+        this.crowdSystem.propagatePlayerAction('uo', this.playerPos);
+        this.crowdSystem.setCircleWotageiMove('uo_spin', 5.0);
+      }
+      this._syncPlayerVisuals();
+    } else if (this.uoSpinActive) {
+      this.uoSpinActive = false;
+      if (this.actionState.type === 'uo_spin') {
+        this.actionState = { type: 'idle', timer: 0, duration: 0.3 };
+      }
+      this._syncPlayerVisuals();
+    }
+  }
+
+  // 计算 3D 舞台主大屏在浏览器视口中的精确 CSS 矩形（供官方 B站 MV 一键切换投到舞台大屏！）
+  getStageScreenViewportRect() {
+    if (!this.camera || !this.screenBounds) return null;
+    const { w, h, pos } = this.screenBounds;
+    const hw = w * 0.5;
+    const hh = h * 0.5;
+    const corners = [
+      new THREE.Vector3(pos.x - hw, pos.y + hh, pos.z),
+      new THREE.Vector3(pos.x + hw, pos.y + hh, pos.z),
+      new THREE.Vector3(pos.x - hw, pos.y - hh, pos.z),
+      new THREE.Vector3(pos.x + hw, pos.y - hh, pos.z),
+    ];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    let inFront = 0;
+    for (const c of corners) {
+      c.project(this.camera);
+      if (c.z >= -1 && c.z <= 1) inFront++;
+      const sx = (c.x * 0.5 + 0.5) * this.width;
+      const sy = (-c.y * 0.5 + 0.5) * this.height;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+    const rectW = maxX - minX;
+    const rectH = maxY - minY;
+    if (inFront < 2 || rectW < 110 || rectH < 64 || maxX < 0 || minX > this.width || maxY < 0 || minY > this.height) {
+      return { visible: false, left: 0, top: 0, width: 0, height: 0 };
+    }
+    return {
+      visible: true,
+      left: Math.round(Math.max(8, minX)),
+      top: Math.round(Math.max(46, minY)),
+      width: Math.round(Math.min(this.width - 16, rectW)),
+      height: Math.round(Math.min(this.height * 0.54, rectH)),
+    };
+  }
+
   triggerChargedJump(power = 1.0) {
     // 长按蓄力松手触发超高玛赛/栏杆跳
     this.actionState = { type: 'masai', timer: 0, duration: 0.65 };
@@ -747,7 +821,8 @@ export class LiveStageEngine {
   }
 
   triggerAction(actionId) {
-    const longWotagei = ['thundersnake', 'rosario', 'amaterasu', 'muramasa', 'romance', 'oad'];
+    const undergroundWotagei = ['thundersnake', 'dragoon_spear', 'muramasa', 'zensnake'];
+    const longWotagei = [...undergroundWotagei, 'rosario', 'amaterasu', 'romance', 'oad'];
     const hcMove = HARDCORE_MOVES.find((m) => m.id === actionId);
     const dur = hcMove
       ? hcMove.duration
@@ -755,9 +830,15 @@ export class LiveStageEngine {
       ? 0.56
       : actionId === 'ochi_kobushi'
       ? 2.6
+      : actionId === 'zensnake'
+      ? 5.0
+      : actionId === 'dragoon_spear'
+      ? 4.2
+      : actionId === 'thundersnake' || actionId === 'muramasa'
+      ? 4.0
       : actionId === 'rosario' || actionId === 'amaterasu'
       ? 4.0
-      : actionId === 'thundersnake' || actionId === 'muramasa' || actionId === 'romance'
+      : actionId === 'romance'
       ? 3.8
       : actionId === 'furicopy' || actionId === 'uo'
       ? 3.4
@@ -768,7 +849,7 @@ export class LiveStageEngine {
       : actionId === 'highfive'
       ? 1.25
       : actionId === 'center_aiaiai'
-      ? 19.5
+      ? 13.4
       : actionId === 'dogeza_kecha'
       ? 2.8
       : actionId === 'jizo'
@@ -778,6 +859,10 @@ export class LiveStageEngine {
       : actionId === 'kecha' || actionId === 'clap'
       ? 1.8
       : 0.85;
+
+    if (undergroundWotagei.includes(actionId)) {
+      this.crowdSystem.setCircleWotageiMove(actionId, dur);
+    }
 
     this.actionState = { type: actionId, timer: 0, duration: dur };
 
@@ -835,7 +920,7 @@ export class LiveStageEngine {
       this.crowdSystem.setMode('wall_of_death', 12.5);
     } else if (actionId === 'center_aiaiai') {
       this.specialPose = { type: null, timer: 0 };
-      this.crowdSystem.setMode('center_aiaiai', 19.6);
+      this.crowdSystem.setMode('center_aiaiai', 13.4);
       // 玩家顺势站到圆心位置作为领舞，直观感受被全场围观 → 全员跟挥 → 围拢喊アンコール → 推开重开圈！
       if (this.area?.isFloor) {
         const [zMin, zMax] = this.area.zRange;
@@ -980,29 +1065,32 @@ export class LiveStageEngine {
       Boolean(this.sustainedMotion) ||
       (this.actionState.type !== 'idle' && this.actionState.timer < this.actionState.duration);
     const isRailGrip = !isActRunning && this.grippingRail && this.isAtFrontRail() && !this.masai.isAirborne;
-    const forceDualWotagei = ['thundersnake', 'rosario', 'amaterasu', 'muramasa', 'romance', 'oad', 'uo'].includes(
-      activeAct
-    );
+    const forceDualWotagei =
+      this.uoSpinActive ||
+      ['thundersnake', 'dragoon_spear', 'muramasa', 'zensnake', 'rosario', 'amaterasu', 'romance', 'oad', 'uo', 'uo_spin'].includes(
+        activeAct
+      );
+    const uoGlowing = this.uoFlashTimer > 0 || this.uoSpinActive;
 
     this.fpRig.syncStyle(
       showFP,
-      this.penlightOn || forceDualWotagei,
-      this.dualPenlight || forceDualWotagei,
+      this.penlightOn || forceDualWotagei || uoGlowing,
+      this.dualPenlight || forceDualWotagei || uoGlowing,
       isRailGrip,
       bareHands,
       this.activeOpenPalmMask,
       this.activePointMask,
       col,
-      this.uoFlashTimer > 0
+      uoGlowing
     );
 
     if (this.playerAvatar) {
       this.playerAvatar.root.visible = this.mode !== 'lobby' && this.cameraMode !== 'fp';
       this.playerAvatar.setPenlightStyle(
-        (this.penlightOn || forceDualWotagei) && !isRailGrip && !bareHands,
-        this.dualPenlight || forceDualWotagei,
+        (this.penlightOn || forceDualWotagei || uoGlowing) && !isRailGrip && !bareHands,
+        this.dualPenlight || forceDualWotagei || uoGlowing,
         col,
-        this.uoFlashTimer > 0
+        uoGlowing
       );
     }
   }
@@ -1669,9 +1757,13 @@ export class LiveStageEngine {
     const isRailGrip = masaiState.isGrippingRail;
     this.grippingRail = masaiState.isGrippingRail;
 
-    if (this.uoFlashTimer > 0) this.uoFlashTimer -= dt;
+    if (this.uoSpinActive) {
+      this.uoFlashTimer = Math.max(this.uoFlashTimer, 2.5);
+    } else if (this.uoFlashTimer > 0) {
+      this.uoFlashTimer -= dt;
+    }
 
-    // 1. 宅艺大招 + 落ちサビ拳付 + 开肘 编排器（1P + 3P 全关节平滑阻尼！）
+    // 1. 宅艺大招 + UO グルグル + 落ちサビ拳付 + 名古屋アイアイ 编排器（1P + 3P 全关节平滑阻尼！）
     const wotageiActive = act !== 'idle';
     const choreo = this.choreographer.update({
       dt,
@@ -1682,7 +1774,9 @@ export class LiveStageEngine {
       actTimer: this.actionState.timer,
       actDuration: this.actionState.duration,
       isRailGrip: isRailGrip && !masaiState.isAirborne,
-      dualPenlight: this.dualPenlight,
+      penlightOn: this.penlightOn || this.uoFlashTimer > 0 || this.uoSpinActive,
+      dualPenlight: this.dualPenlight || this.uoFlashTimer > 0 || this.uoSpinActive,
+      nagoyaPhase: this.crowdStats.nagoyaPhase,
       shakeScale: this.cameraShakeScale,
       fpRig: this.fpRig,
       avatar: this.playerAvatar,
@@ -1717,6 +1811,9 @@ export class LiveStageEngine {
     if (armRes.tookControl) {
       this.activePointMask = armRes.pointMask;
       this.activeOpenPalmMask = armRes.openPalmMask;
+    } else if (choreo.useBothPoint) {
+      this.activePointMask = { left: true, right: true };
+      this.activeOpenPalmMask = { left: false, right: false };
     } else {
       this.activePointMask = { left: false, right: false };
       this.activeOpenPalmMask = { left: choreo.useOpenPalm, right: choreo.useOpenPalm };
@@ -2103,6 +2200,7 @@ export class LiveStageEngine {
       this.crowdStats.compressPhase = res.compressPhase || null;
       this.crowdStats.massLiftPhase = res.massLiftPhase || null;
       this.crowdStats.nagoyaPhase = res.nagoyaPhase || null;
+      this.crowdStats.circleMemberCount = res.circleMemberCount || 8;
       this.crowdStats.secBusyCount = res.secBusyCount || 0;
       this.crowdStats.secTotalCount = res.secTotalCount || 0;
       this.crowdStats.npcEjectedCount = res.npcEjectedCount || 0;

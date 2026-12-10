@@ -37,7 +37,7 @@ export default function App() {
     oshiId: 'lps-1',
     customOshiName: '',
     penlightColor: '#f43f5e',
-    setlist: ['song-lps-5', 'song-ult-1', 'song-sh-2'],
+    setlist: ['song-ilf-1', 'song-lps-2', 'song-ult-1'],
     seId: 'se-royal',
     allowPhoto: true,
     unrestricted: true,
@@ -72,8 +72,11 @@ export default function App() {
 
   // 演出实时状态
   const [songIndex, setSongIndex] = useState(0);
-  const [penlightOn, setPenlightOn] = useState(true);
+  const [penlightOn, setPenlightOn] = useState(false); // 默认空手！不必手里一直拿荧光棒，随时切换 空手/单棒/双棒/UO大闪
   const [dualPenlight, setDualPenlight] = useState(false);
+  const [uoSpinActive, setUoSpinActive] = useState(false);
+  const [dockOnStage, setDockOnStage] = useState(false);
+  const [stageScreenRect, setStageScreenRect] = useState(null);
   const [sustainedMotion, setSustainedMotion] = useState(null); // 01王道应援与落ちサビ保持态（点击保持、再点取消！）
   const sustainedMotionRef = useRef(sustainedMotion);
   sustainedMotionRef.current = sustainedMotion;
@@ -596,22 +599,31 @@ export default function App() {
       }
     };
     eng.onNagoyaPhase = (phase, round) => {
-      if (phase === 'solo_aiai') {
+      if (phase === 'open_crouch') {
+        audioEngine.playSfx('shove');
+        showToast(`🫶 名古屋式 ①（第 ${round + 1} 轮）：开圈推大 + 示意周围全员蹲下（しゃがみ）！`);
+        pushCrowdShout('開けろ開けろ！！全員しゃがめえええ！！🫶');
+      } else if (phase === 'center_point_1') {
         audioEngine.playSfx('aiaiai');
-        showToast(`🫶 名古屋式 ①（第 ${round + 1} 轮）：一人站圆心挥舞アイアイアイ！周围开圈围观！`);
-        pushCrowdShout('開けろ開けろ！中心ソロ・アイアイアイ！！🫶');
-      } else if (phase === 'crowd_aiai') {
+        showToast('☝ 名古屋式 ②：圈中心双手笔直指天高喊「アイ！アイ！アイ！アイ！」');
+        pushCrowdShout('中心ソロ指天！！アイ！アイ！アイ！アイ！！☝');
+      } else if (phase === 'ring_rise_1') {
         audioEngine.playSfx('aiaiai');
-        showToast('🫶 名古屋式 ②：周围一整圈全员跟着齐挥アイアイアイ！！');
-        pushCrowdShout('あーい！あーい！あーい！あーい！！全員でアイアイ！！🫶');
+        showToast('🙌 名古屋式 ③：外圈蹲姿全员齐刷刷起身，双手指天跟喊「アイ！アイ！アイ！アイ！」');
+        pushCrowdShout('全員起立！！アイ！アイ！アイ！アイ！！🙌');
       } else if (phase === 'encore_rush') {
         audioEngine.playSfx('encore_chant');
-        showToast('📣 名古屋式 ③：全员围拢冲进圆心齐喊「アンコール！アンコール！」');
+        showToast('📣 名古屋式 ④：周围全员冲向圆心挤成一团高呼「アンコール！アンコール！」');
         pushCrowdShout('アンコール！アンコール！アンコール！！📣');
-      } else if (phase === 'push_open') {
+      } else if (phase === 'push_and_center_2') {
         audioEngine.playSfx('shove');
-        showToast('💥 名古屋式 ④：推开人群重新开大圈！准备下一轮アイアイアイ！！');
-        pushCrowdShout('押し広げろ！！もう一回サークル開くぞ！！💥');
+        audioEngine.playSfx('aiaiai');
+        showToast('💥 名古屋式 ⑤：圆心推开人群重开大圈（外圈再蹲）→ 二次双手指天喊「アイアイアイ！」');
+        pushCrowdShout('押し広げてしゃがめ！！もう一回アイ！アイ！アイ！アイ！！💥');
+      } else if (phase === 'ring_rise_2') {
+        audioEngine.playSfx('aiaiai');
+        showToast('🔥 名古屋式 ⑥：外圈二次起身双手指天齐喊「アイ！アイ！アイ！アイ！」圆满收官两个八拍！');
+        pushCrowdShout('ラスト起立！！アイ！アイ！アイ！アイ！！最高！！🔥');
       }
     };
     eng.onSecurityNpcEject = ({ count, label }) => {
@@ -934,10 +946,13 @@ export default function App() {
           compressPhase: cStats.compressPhase || null,
           massLiftPhase: cStats.massLiftPhase || null,
           nagoyaPhase: cStats.nagoyaPhase || null,
+          circleMemberCount: cStats.circleMemberCount || 8,
           secBusyCount: cStats.secBusyCount || 0,
           secTotalCount: cStats.secTotalCount || 0,
           npcEjectedCount: cStats.npcEjectedCount || 0,
         }));
+        const sRect = engineRef.current?.getStageScreenViewportRect?.();
+        if (sRect) setStageScreenRect(sRect);
         const mUi = engineRef.current?.getMasaiUiState();
         if (mUi) setMasaiUi({ ...mUi });
         const st = audioEngine.getAudioState();
@@ -1134,9 +1149,8 @@ export default function App() {
         const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
         if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
         setActiveFloorEvent('center_aiaiai');
-        showToast('🫶 名古屋式アイアイアイ开圈！中心ソロ → 全员跟挥 → 围喊アンコール → 推开重开循环！');
         window.clearTimeout(window.__floorEvTimer);
-        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 19800);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 13600);
       } else if (item.id === 'mass_surf') {
         const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
         if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
@@ -1205,8 +1219,8 @@ export default function App() {
         window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 9200);
       } else if (item.id === 'dogeza_kecha') {
         showToast('🙇 土下座跪地祈祷！极低视角虔诚膜拜！');
-      } else if (['thundersnake', 'rosario', 'amaterasu', 'muramasa', 'romance', 'oad'].includes(item.id)) {
-        showToast(`✨ 触发宅艺大招：${item.label}！`);
+      } else if (['thundersnake', 'dragoon_spear', 'muramasa', 'zensnake', 'rosario', 'amaterasu', 'romance', 'oad'].includes(item.id)) {
+        showToast(`✨ 触发地下艺：${item.label}！（开圈期间圈内观众同步跟打！）`);
       }
 
       const gained = Math.round((item.points || 100) * judge.mult);
@@ -1321,7 +1335,57 @@ export default function App() {
     showToast(`💖 切换目標推し：${next.name} (${next.colorName})`);
   }, [selectedGroup.members, showToast]);
 
-  // 键盘操作支持（WASD 纯走路无冲突 + Shift 初動 + Space マサイ + 全套 letsmasai 手势键）
+  // 按住 T 键（或手机按钮）持续开大闪 UO 转圈 (UO グルグル)
+  const handleUoSpin = useCallback(
+    (active) => {
+      if (phaseRef.current !== 'live') return;
+      setUoSpinActive(Boolean(active));
+      engineRef.current?.setUoSpin(Boolean(active));
+      if (active) {
+        audioEngine.playSfx('uo');
+        showToast('🔥 按住 T 持续大闪 UO グルグル高速转圈中！（松开停止转圈）');
+        pushCrowdShout('UO グルグル回せえええ！！🔥🧡');
+        setHudState((prev) => ({
+          ...prev,
+          score: prev.score + 220,
+          combo: prev.combo + 1,
+          maxCombo: Math.max(prev.maxCombo, prev.combo + 1),
+          judge: { grade: '🔥 UO グルグル!!', color: '#ff8811', ts: Date.now() },
+        }));
+      }
+    },
+    [showToast, pushCrowdShout]
+  );
+
+  // 手动给开圈加人 / 减人（支持开圈内同步人数与动态扩圈！）
+  const handleAddCirclePeople = useCallback(
+    (delta = 2) => {
+      const next = engineRef.current?.addCirclePeople(delta);
+      if (typeof next === 'number') {
+        audioEngine.playSfx('call');
+        showToast(delta > 0 ? `🌀 开圈手动加人！当前内圈成员：${next} 人（打地下艺全圈同步跟打！）` : `🌀 已缩减内圈人数至 ${next} 人`);
+      }
+    },
+    [showToast]
+  );
+
+  // 切换手持道具：✋ 空手 → 🔦 单棒 (1本) → ✨ 双棒 (2本) → ✋ 空手
+  const handleCycleHandMode = useCallback(() => {
+    if (!penlightOn) {
+      setPenlightOn(true);
+      setDualPenlight(false);
+      showToast('🔦 已切换：单棒应援 (1本)');
+    } else if (!dualPenlight) {
+      setDualPenlight(true);
+      showToast('✨ 已切换：双棒应援 (2本)');
+    } else {
+      setPenlightOn(false);
+      setDualPenlight(false);
+      showToast('✋ 已切换：空手模式（自由鼓掌 / 裸手マサイ！）');
+    }
+  }, [penlightOn, dualPenlight, showToast]);
+
+  // 键盘操作支持（WASD 纯走路无冲突 + Shift 初動 + Space マサイ + T 键按住持续 UO 转圈 + N 切空手/棒）
   useEffect(() => {
     const syncKeysToMove = () => {
       const k = keysDownRef.current;
@@ -1372,6 +1436,14 @@ export default function App() {
         handleMasaiCommand('setRightRaiseHold', true);
       } else if (e.code === 'KeyO') {
         handleCycleOshi();
+      } else if (e.code === 'KeyT') {
+        handleUoSpin(true);
+      } else if (e.code === 'KeyN') {
+        handleCycleHandMode();
+      } else if (e.code === 'Equal' || e.code === 'NumpadAdd') {
+        if (['circle_cw', 'circle_ccw', 'center_aiaiai'].includes(activeFloorEventRef.current)) {
+          handleAddCirclePeople(2);
+        }
       } else if (e.code === 'KeyB') {
         handleAction({ id: 'elbow_push', label: '开肘推开 / 肘押し', points: 160 });
       } else if (e.code === 'KeyH') {
@@ -1412,6 +1484,7 @@ export default function App() {
       else if (e.code === 'KeyJ') handleMasaiCommand('setRightHand', false);
       else if (e.code === 'KeyR') handleMasaiCommand('setLeftRaiseHold', false);
       else if (e.code === 'KeyU') handleMasaiCommand('setRightRaiseHold', false);
+      else if (e.code === 'KeyT') handleUoSpin(false);
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -1421,7 +1494,7 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [handleAction, handleMasaiCommand, handleCycleOshi]);
+  }, [handleAction, handleMasaiCommand, handleCycleOshi, handleUoSpin, handleCycleHandMode, handleAddCirclePeople]);
 
   // 退出手机直拍时恢复焦距
   useEffect(() => {
@@ -1896,6 +1969,12 @@ export default function App() {
           audioSourcePref={audioSourcePref}
           onSwitchAudioSource={handleSwitchAudioSource}
           onLiveTapBpm={handleLiveTapBpm}
+          dockOnStage={dockOnStage}
+          onToggleDockOnStage={() => setDockOnStage((v) => !v)}
+          stageScreenRect={stageScreenRect}
+          uoSpinActive={uoSpinActive}
+          onUoSpin={handleUoSpin}
+          onAddCirclePeople={handleAddCirclePeople}
           videoPaused={videoPaused}
           onToggleStageVideoPlay={handleToggleStageVideoPlay}
           showStageIdols={showStageIdols}
@@ -2026,12 +2105,7 @@ export default function App() {
             showToast(`🎥 切换机位：${CAMERA_MODES[nextIdx].label}`);
           }}
           dualPenlight={dualPenlight}
-          onToggleDualPenlight={() => {
-            setDualPenlight((v) => {
-              showToast(!v ? '✦ 已开启双持荧光棒模式' : '✦ 已切回单棒应援模式');
-              return !v;
-            });
-          }}
+          onToggleDualPenlight={handleCycleHandMode}
           onTriggerConfetti={() => {
             engineRef.current?.triggerConfetti();
             audioEngine.playSfx('confetti');
