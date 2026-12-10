@@ -81,6 +81,9 @@ export default function App() {
   const [audioSuspended, setAudioSuspended] = useState(false);
   const [previewingSongId, setPreviewingSongId] = useState(null);
   const [camModeIdx, setCamModeIdx] = useState(0);
+  const camModeIdxRef = useRef(0);
+  camModeIdxRef.current = camModeIdx;
+  const prevCamBeforeCircleRef = useRef(0);
   const [muted, setMuted] = useState(false);
   const [cameraMode, setCameraMode] = useState(false);
   const [camParams, setCamParams] = useState({ zoom: 1.0, tracking: false, exposure: 0 });
@@ -600,32 +603,51 @@ export default function App() {
         pushCrowdShout('空が「宴 / 空」で埋まったあああ！！UO 爆閃！！🔥');
       }
     };
-    eng.onNagoyaPhase = (phase, round) => {
+    eng.onOpenCirclePhase = (phase) => {
+      if (phase === 'parting') {
+        audioEngine.playSfx('shove');
+        showToast('🌀 开圈 ①：推开人群，场内缓缓清出大圆圈！已切至「观圈视角」');
+        pushCrowdShout('開けろ開けろ！！中央にでかいサークル作れ！！🌀');
+      } else if (phase === 'forming') {
+        showToast('⭕ 开圈 ②：周围同担沿圆周落位，面朝圆心集结！');
+        pushCrowdShout('輪になれ！！真ん中見て集まれえええ！！⭕');
+      } else if (phase === 'ready') {
+        audioEngine.playSfx('call');
+        showToast('✨ 开圈完成！可自由在圈内选择：地下艺 / 顺逆跑圈 / 死墙 / 名古屋2小节！');
+        pushCrowdShout('サークル完成！！地下艺・跑圈・死墙・名古屋随便整活！！🔥');
+      }
+    };
+    eng.onCircleSessionRestore = () => {
+      window.clearTimeout(window.__floorEvTimer);
+      setActiveFloorEvent('open_circle');
+      showToast('⭕ 圈内整活圆满结束！已回到大圈待机，可继续切换下一个整活！');
+    };
+    eng.onNagoyaPhase = (phase) => {
       if (phase === 'open_crouch') {
         audioEngine.playSfx('shove');
-        showToast(`🫶 名古屋式 ①（第 ${round + 1} 轮）：开圈推大 + 示意周围全员蹲下（しゃがみ）！`);
-        pushCrowdShout('開けろ開けろ！！全員しゃがめえええ！！🫶');
+        showToast('🫶 名古屋 ① [第1小节 1~2拍]：压手示意全员迅速深蹲（しゃがみ）！');
+        pushCrowdShout('全員しゃがめえええ！！🫶');
       } else if (phase === 'center_point_1') {
         audioEngine.playSfx('aiaiai');
-        showToast('☝ 名古屋式 ②：圈中心双手笔直指天高喊「アイ！アイ！アイ！アイ！」');
-        pushCrowdShout('中心ソロ指天！！アイ！アイ！アイ！アイ！！☝');
+        showToast('☝ 名古屋 ② [第1小节 3~5拍]：圆心双手指天领喊「アイ！アイ！アイ！」');
+        pushCrowdShout('中心ソロ指天！！アイ！アイ！アイ！！☝');
       } else if (phase === 'ring_rise_1') {
         audioEngine.playSfx('aiaiai');
-        showToast('🙌 名古屋式 ③：外圈蹲姿全员齐刷刷起身，双手指天跟喊「アイ！アイ！アイ！アイ！」');
-        pushCrowdShout('全員起立！！アイ！アイ！アイ！アイ！！🙌');
+        showToast('🙌 名古屋 ③ [第1小节 6~8拍]：外圈全员齐刷刷起身指天跟喊「アイ！アイ！アイ！」');
+        pushCrowdShout('全員起立！！アイ！アイ！アイ！！🙌');
       } else if (phase === 'encore_rush') {
         audioEngine.playSfx('encore_chant');
-        showToast('📣 名古屋式 ④：周围全员冲向圆心挤成一团高呼「アンコール！アンコール！」');
+        showToast('📣 名古屋 ④ [第2小节 9~11拍]：全员冲向圆心围拢高呼「アンコール！アンコール！」');
         pushCrowdShout('アンコール！アンコール！アンコール！！📣');
       } else if (phase === 'push_and_center_2') {
         audioEngine.playSfx('shove');
         audioEngine.playSfx('aiaiai');
-        showToast('💥 名古屋式 ⑤：圆心推开人群重开大圈（外圈再蹲）→ 二次双手指天喊「アイアイアイ！」');
-        pushCrowdShout('押し広げてしゃがめ！！もう一回アイ！アイ！アイ！アイ！！💥');
+        showToast('💥 名古屋 ⑤ [第2小节 12~14拍]：推开人群重开大圈再蹲 → 二次指天「アイ！アイ！」');
+        pushCrowdShout('押し広げてしゃがめ！！もう一回アイ！アイ！！💥');
       } else if (phase === 'ring_rise_2') {
         audioEngine.playSfx('aiaiai');
-        showToast('🔥 名古屋式 ⑥：外圈二次起身双手指天齐喊「アイ！アイ！アイ！アイ！」圆满收官两个八拍！');
-        pushCrowdShout('ラスト起立！！アイ！アイ！アイ！アイ！！最高！！🔥');
+        showToast('🔥 名古屋 ⑥ [第2小节 14~16拍]：外圈二次弹起大合喊「アイ！アイ！アイ！」完美覆盖 2 小节！');
+        pushCrowdShout('ラスト起立！！アイ！アイ！アイ！！最高！！🔥');
       }
     };
     eng.onSecurityNpcEject = ({ count, label }) => {
@@ -983,6 +1005,8 @@ export default function App() {
           compressPhase: cStats.compressPhase || null,
           massLiftPhase: cStats.massLiftPhase || null,
           nagoyaPhase: cStats.nagoyaPhase || null,
+          nagoyaBeat: cStats.nagoyaBeat || 0,
+          openCirclePhase: cStats.openCirclePhase || null,
           circleMemberCount: cStats.circleMemberCount || 8,
           secBusyCount: cStats.secBusyCount || 0,
           secTotalCount: cStats.secTotalCount || 0,
@@ -1109,7 +1133,7 @@ export default function App() {
       // 规制场强行违规（起飞/冲浪/跳水/开圈/死墙/中心アイアイ/莫什/打拳）：
       // 安保力度 1~2 为「1次警告 → 2次黑衣安保强制架出场」（吸收自 HEROINES LIVE）；安保力度 3 铁腕则初犯即刻秒抓！
       const BANNED_IN_REGULATED = new Set([
-        'lift', 'surf', 'dive', 'mosh', 'circle_cw', 'circle_ccw',
+        'open_circle', 'lift', 'surf', 'dive', 'mosh', 'circle_cw', 'circle_ccw',
         'wall_of_death', 'center_aiaiai', 'mass_surf', 'mass_lift',
         'hardcore_pit', ...HARDCORE_MOVE_IDS,
       ]);
@@ -1166,26 +1190,46 @@ export default function App() {
         audioEngine.playSfx('call');
       }
 
-      // 内场大招与自动机位联动（支持 リフト <-> ダイブ <-> サーフ 无缝连携 + 多组空中骑马战 + 日式ハーコーピット！）
-      if (item.id === 'circle_cw' || item.id === 'circle_ccw') {
-        const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
-        if (overviewIdx >= 0) setCamModeIdx(overviewIdx);
-        setActiveFloorEvent(item.id);
-        showToast(`🌀 全场 85% 观众 ${item.id === 'circle_cw' ? '顺时针' : '逆时针'}开圈！(下方可无缝连携：开死墙 / 中心アイアイ / 騎馬戦 / ハーコー！)`);
+      // 内场大招与自动机位联动（开圈与跑圈独立解耦 + 专属「观圈视角」+ 圈内自由切换整活！）
+      const circleCamIdx = CAMERA_MODES.findIndex((m) => m.id === 'circle_cam');
+      const ensureCircleCam = () => {
+        if (circleCamIdx < 0) return;
+        if (camModeIdxRef.current !== circleCamIdx) {
+          prevCamBeforeCircleRef.current = camModeIdxRef.current;
+          setCamModeIdx(circleCamIdx);
+        }
+      };
+      const isInOpenCircle = Boolean(engineRef.current?.crowdSystem?.circleOpenedSession);
+
+      if (item.id === 'open_circle') {
+        ensureCircleCam();
+        setActiveFloorEvent('open_circle');
         window.clearTimeout(window.__floorEvTimer);
-        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 13000);
+      } else if (item.id === 'circle_cw' || item.id === 'circle_ccw') {
+        ensureCircleCam();
+        setActiveFloorEvent(item.id);
+        showToast(`🏃 全场启动${item.id === 'circle_cw' ? '顺时针 ↻' : '逆时针 ↺'} 跑圈！（可随时切 逆转 / 地下艺 / 死墙 / 名古屋2小节）`);
+        pushCrowdShout(item.id === 'circle_cw' ? '右回りサークル！！走れ走れ！！↻' : '左回り逆サークル！！走れ走れ！！↺');
+        window.clearTimeout(window.__floorEvTimer);
+        if (!isInOpenCircle) {
+          window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 18200);
+        }
       } else if (item.id === 'wall_of_death') {
-        const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
-        if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
+        ensureCircleCam();
         setActiveFloorEvent('wall_of_death');
         window.clearTimeout(window.__floorEvTimer);
-        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 12600);
+        if (!isInOpenCircle) {
+          window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 12600);
+        }
       } else if (item.id === 'center_aiaiai') {
-        const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
-        if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
+        ensureCircleCam();
         setActiveFloorEvent('center_aiaiai');
+        const bpmNow = Math.max(120, Math.min(220, engineRef.current?.currentBpm || 180));
+        const nagoyaMs = Math.round(((16 * 60) / bpmNow) * 1000) + 250;
         window.clearTimeout(window.__floorEvTimer);
-        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 13600);
+        if (!isInOpenCircle) {
+          window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), nagoyaMs);
+        }
       } else if (item.id === 'mass_surf') {
         const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
         if (overviewIdx >= 0 && camModeIdx === 0) setCamModeIdx(overviewIdx);
@@ -1255,12 +1299,16 @@ export default function App() {
       } else if (item.id === 'dogeza_kecha') {
         showToast('🙇 土下座跪地祈祷！极低视角虔诚膜拜！');
       } else if (['thundersnake', 'dragoon_spear', 'muramasa', 'zensnake'].includes(item.id)) {
-        const curCam = CAMERA_MODES[camModeIdx]?.id;
-        if (curCam === 'fp') {
-          const tpIdx = CAMERA_MODES.findIndex((m) => m.id === 'tp');
-          if (tpIdx >= 0) setCamModeIdx(tpIdx);
+        const curCam = CAMERA_MODES[camModeIdxRef.current]?.id;
+        if (curCam === 'circle_cam') {
+          showToast(`✨ 圈内全员 1:1 同步开打地下艺「${item.label}」！`);
+        } else {
+          if (curCam === 'fp') {
+            const tpIdx = CAMERA_MODES.findIndex((m) => m.id === 'tp');
+            if (tpIdx >= 0) setCamModeIdx(tpIdx);
+          }
+          showToast(`✨ 1:1 复刻地下艺「${item.label}」开打！已切换三人称观赏全身动作（按 C 可随时切回主観）`);
         }
-        showToast(`✨ 1:1 复刻地下艺「${item.label}」开打！已切换三人称观赏全身动作（按 C 可随时切回主観）`);
       } else if (['rosario', 'amaterasu', 'romance', 'oad'].includes(item.id)) {
         showToast(`✨ 触发地下艺：${item.label}！（开圈期间圈内观众同步跟打！）`);
       } else if (item.id === 'elbow_push' && activeFloorEventRef.current === 'lift') {
@@ -2069,14 +2117,19 @@ export default function App() {
           onReverseCircle={() => {
             const nextDir = activeFloorEvent === 'circle_cw' ? 'circle_ccw' : 'circle_cw';
             setActiveFloorEvent(nextDir);
-            engineRef.current?.setCrowdFormation(nextDir, 10.0);
-            showToast(`⇄ 开圈方向已反转为：${nextDir === 'circle_cw' ? '顺时针 ↻' : '逆时针 ↺'}`);
+            engineRef.current?.setCrowdFormation(nextDir, 18.0);
+            showToast(`⇄ 跑圈方向已反转为：${nextDir === 'circle_cw' ? '顺时针 ↻' : '逆时针 ↺'}`);
           }}
           onEndFloorEvent={() => {
+            window.clearTimeout(window.__floorEvTimer);
             setActiveFloorEvent(null);
             engineRef.current?.releaseSpecialPose();
             engineRef.current?.setCrowdFormation('normal', 0);
-            setCamModeIdx(0);
+            if (CAMERA_MODES[camModeIdxRef.current]?.id === 'circle_cam') {
+              setCamModeIdx(prevCamBeforeCircleRef.current || 0);
+            } else {
+              setCamModeIdx(0);
+            }
           }}
           crowdPrefs={crowdPrefs}
           onUpdateCrowdPrefs={(patch) => setCrowdPrefs((prev) => ({ ...prev, ...patch }))}

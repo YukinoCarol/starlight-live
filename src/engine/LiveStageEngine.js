@@ -25,6 +25,7 @@ import {
 export const CAMERA_MODES = [
   { id: 'fp', label: '主観' },
   { id: 'tp', label: '三人称' },
+  { id: 'circle_cam', label: '观圈视角' },
   { id: 'stage_side', label: '舞台侧拍' },
   { id: 'oshi_pov', label: '自推视角' },
   { id: 'front', label: '正面' },
@@ -203,6 +204,10 @@ export class LiveStageEngine {
       compressPhase: null,
       massLiftPhase: null,
       nagoyaPhase: null,
+      nagoyaBeat: 0,
+      openCirclePhase: null,
+      circleRadius: 2.8,
+      crowdMode: 'normal',
       circleMemberCount: 8,
       secBusyCount: 0,
       secTotalCount: 0,
@@ -221,6 +226,8 @@ export class LiveStageEngine {
     this.onCompressPhase = null;
     this.onMassLiftPhase = null;
     this.onNagoyaPhase = null;
+    this.onOpenCirclePhase = null;
+    this.onCircleSessionRestore = null;
     this.heartTex = createHeartSpriteTexture();
     this.stageScreen = createStageScreenCanvas();
     this.mainScreenMesh = null;
@@ -273,6 +280,17 @@ export class LiveStageEngine {
         this.spawnShockwave(pos, '#facc15', 2.8);
       }
       this.onNagoyaPhase?.(phase, round);
+    };
+    this.crowdSystem.onOpenCirclePhase = (phase, pos) => {
+      if (phase === 'parting' && pos) {
+        this.spawnShockwave(pos, '#facc15', 3.4);
+      } else if (phase === 'ready' && pos) {
+        this.spawnShockwave(pos, '#22d3ee', 4.2);
+      }
+      this.onOpenCirclePhase?.(phase);
+    };
+    this.crowdSystem.onCircleSessionRestore = () => {
+      this.onCircleSessionRestore?.();
     };
     this.crowdSystem.onSecurityNpcEject = (info) => {
       this.onSecurityNpcEject?.(info);
@@ -491,6 +509,7 @@ export class LiveStageEngine {
 
   setCurrentBpm(bpm) {
     this.currentBpm = Math.max(100, Math.min(220, Number(bpm) || 175));
+    this.crowdSystem.setCurrentBpm(this.currentBpm);
   }
 
   setLocalVideoElement(videoEl) {
@@ -876,10 +895,12 @@ export class LiveStageEngine {
       ? 3.2
       : longWotagei.includes(actionId)
       ? 3.6
+      : actionId === 'open_circle'
+      ? 2.2
       : actionId === 'highfive'
       ? 1.25
       : actionId === 'center_aiaiai'
-      ? 13.4
+      ? (16 * 60) / Math.max(120, Math.min(220, this.currentBpm || 180))
       : actionId === 'dogeza_kecha'
       ? 2.8
       : actionId === 'jizo'
@@ -939,10 +960,18 @@ export class LiveStageEngine {
     } else if (actionId === 'uo') {
       this.uoFlashTimer = 4.8;
       this._syncPlayerVisuals();
+    } else if (actionId === 'open_circle') {
+      this.specialPose = { type: null, timer: 0 };
+      this.crowdSystem.setMode('open_circle', 9999);
+      if (this.area?.isFloor) {
+        const [zMin, zMax] = this.area.zRange;
+        this.playerPos.x = 0;
+        this.playerPos.z = Math.min(zMax - 2.6, zMin + 5.6);
+      }
     } else if (actionId === 'circle' || actionId === 'circle_cw') {
-      this.crowdSystem.setMode('circle_cw', 13.0);
+      this.crowdSystem.setMode('circle_cw', 18.0);
     } else if (actionId === 'circle_ccw') {
-      this.crowdSystem.setMode('circle_ccw', 13.0);
+      this.crowdSystem.setMode('circle_ccw', 18.0);
     } else if (actionId === 'mosh') {
       this.crowdSystem.setMode('mosh', 12.0);
     } else if (actionId === 'wall_of_death') {
@@ -950,8 +979,9 @@ export class LiveStageEngine {
       this.crowdSystem.setMode('wall_of_death', 12.5);
     } else if (actionId === 'center_aiaiai') {
       this.specialPose = { type: null, timer: 0 };
-      this.crowdSystem.setMode('center_aiaiai', 13.4);
-      // 玩家顺势站到圆心位置作为领舞，直观感受被全场围观 → 全员跟挥 → 围拢喊アンコール → 推开重开圈！
+      const nagoyaDur = (16 * 60) / Math.max(120, Math.min(220, this.currentBpm || 180));
+      this.crowdSystem.setMode('center_aiaiai', nagoyaDur);
+      // 玩家顺势站到圆心位置作为领舞，精准覆盖两个 8 拍小节（16拍）！
       if (this.area?.isFloor) {
         const [zMin, zMax] = this.area.zRange;
         this.playerPos.x = 0;
@@ -2138,6 +2168,18 @@ export class LiveStageEngine {
     } else if (this.cameraMode === 'tp') {
       desiredPos.set(this.playerPos.x + Math.sin(this.playerYaw) * 2.5, this.area.elevation + 2.25 + totalJumpY * 0.35, this.playerPos.z + Math.cos(this.playerYaw) * 2.5);
       desiredLook.set(this.playerPos.x * 0.5, this.venue.stageHeight + 0.95, 0);
+    } else if (this.cameraMode === 'circle_cam') {
+      // 【⭕ 观圈全景视角】：悬停在二楼看台前沿之前的无遮挡空中俯拍机位，100% 完整框住整个开圈圆环 + 圈内整活 + 远处舞台！
+      const floorArea = this.venue.areas[0];
+      const balconyArea = this.venue.areas.find((a) => !a.isFloor && a.zRange);
+      const [zMin, zMax] = floorArea.zRange;
+      const pitCenterZ = Math.min(zMax - 2.6, zMin + 5.6);
+      const r = this.crowdStats.circleRadius || 2.8;
+      const balconyClearZ = balconyArea ? balconyArea.zRange[0] - 0.95 : (this.venue.floorDepth || 16.0) - 0.8;
+      const camZ = Math.max(pitCenterZ + r * 0.75, Math.min(balconyClearZ, pitCenterZ + r + 2.4));
+      const camY = Math.min((this.venue.ceilingHeight || 9.0) - 0.52, 4.55 + r * 0.52);
+      desiredPos.set(0, camY, camZ);
+      desiredLook.set(0, 0.68, Math.max(1.0, pitCenterZ - 0.55));
     } else if (this.cameraMode === 'stage_side') {
       // 【舞台侧拍视角】：架设在舞台上手侧翼沿栏杆纵线，清晰同框观测 舞台偶像 + 黑色最前栏杆 + 你的全身マサイ起跳高度与宅艺轮廓！
       const wingX = Math.min(this.venue.floorWidth * 0.45, Math.max(this.playerPos.x + 3.4, this.venue.stageWidth * 0.36));
@@ -2181,8 +2223,8 @@ export class LiveStageEngine {
     }
 
     if (useLookAt) {
-      if (this.autoCamSmooth && this.autoCamBeats > 0) {
-        const lerpF = 1 - Math.exp(-6.5 * dt);
+      if ((this.autoCamSmooth && this.autoCamBeats > 0) || this.cameraMode === 'circle_cam') {
+        const lerpF = 1 - Math.exp(-(this.cameraMode === 'circle_cam' ? 4.8 : 6.5) * dt);
         this.camera.position.lerp(desiredPos, lerpF);
         this.smoothCamTarget.lerp(desiredLook, lerpF);
         this.camera.lookAt(this.smoothCamTarget);
@@ -2320,6 +2362,10 @@ export class LiveStageEngine {
       this.crowdStats.compressPhase = res.compressPhase || null;
       this.crowdStats.massLiftPhase = res.massLiftPhase || null;
       this.crowdStats.nagoyaPhase = res.nagoyaPhase || null;
+      this.crowdStats.nagoyaBeat = res.nagoyaBeat || 0;
+      this.crowdStats.openCirclePhase = res.openCirclePhase || null;
+      this.crowdStats.circleRadius = res.circleRadius || 2.8;
+      this.crowdStats.crowdMode = res.crowdMode || 'normal';
       this.crowdStats.circleMemberCount = res.circleMemberCount || 8;
       this.crowdStats.secBusyCount = res.secBusyCount || 0;
       this.crowdStats.secTotalCount = res.secTotalCount || 0;

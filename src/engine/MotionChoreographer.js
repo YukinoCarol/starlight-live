@@ -236,6 +236,60 @@ export class MotionChoreographer {
         dampSpeed = 32;
         avDampSpeed = 30;
       }
+    } else if (act === 'open_circle') {
+      // ==================== 【🌀 开圈推人清场动作（双手胸前合拢 → 大幅度向两侧外推清出大圈！）】 ====================
+      useOpenPalm = true;
+      controlsLegs = true;
+      const p = Math.min(1, actTimer / 2.2);
+      const wave = (p * 2) % 1; // 连续两次大开大合向外推开人群！
+      const pushOut = wave < 0.35 ? wave / 0.35 : 1 - Math.max(0, (wave - 0.65) / 0.35);
+      const easeOut = 1 - Math.pow(1 - Math.max(0, Math.min(1, pushOut)), 2.2);
+      const stepBounce = Math.sin(wave * Math.PI);
+      Object.assign(tl, {
+        x: -0.14 - easeOut * 0.42,
+        y: -0.10 + easeOut * 0.14,
+        z: -0.48 - easeOut * 0.16,
+        rx: 0.25 + easeOut * 0.22,
+        ry: 0.45 - easeOut * 1.15,
+        rz: 0.25 + easeOut * 0.95,
+        wrx: 0.22,
+        wrz: 0,
+      });
+      Object.assign(tr, {
+        x: 0.14 + easeOut * 0.42,
+        y: -0.10 + easeOut * 0.14,
+        z: -0.48 - easeOut * 0.16,
+        rx: 0.25 + easeOut * 0.22,
+        ry: -0.45 + easeOut * 1.15,
+        rz: -0.25 - easeOut * 0.95,
+        wrx: 0.22,
+        wrz: 0,
+      });
+      Object.assign(tcam, { x: 0, y: stepBounce * 0.05, pitch: -0.04, roll: 0 });
+      Object.assign(tav, {
+        torsoX: -0.16 * easeOut,
+        torsoY: Math.sin(p * Math.PI * 2) * 0.35,
+        torsoZ: 0,
+        headX: 0.06,
+        headY: Math.sin(p * Math.PI * 2) * 0.25,
+        lShX: 1.55 + easeOut * 0.35,
+        lShY: 0.45 - easeOut * 0.95,
+        lShZ: -0.25 - easeOut * 1.15,
+        lElX: 1.15 * (1 - easeOut) + 0.12,
+        rShX: 1.55 + easeOut * 0.35,
+        rShY: -0.45 + easeOut * 0.95,
+        rShZ: 0.25 + easeOut * 1.15,
+        rElX: 1.15 * (1 - easeOut) + 0.12,
+        lHipX: 0.32 * stepBounce,
+        lHipZ: -0.16 * easeOut,
+        lKneeX: -0.52 * stepBounce,
+        rHipX: 0.32 * stepBounce,
+        rHipZ: 0.16 * easeOut,
+        rKneeX: -0.52 * stepBounce,
+        bodyDrop: -0.07 * stepBounce,
+      });
+      dampSpeed = 24;
+      avDampSpeed = 22;
     } else if (act === 'furicopy') {
       // ==================== 【振りコピ · 真实 4 段 8 拍王道偶像编舞翻跳！】 ====================
       // Phase 1 (0~0.25): 右臂大波浪挥舞 + 左手扶腰 + 右摆胯歪头

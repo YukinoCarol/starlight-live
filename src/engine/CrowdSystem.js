@@ -344,6 +344,11 @@ export class CrowdSystem {
     this.crowdMode = 'normal'; // normal | circle_cw | circle_ccw | mosh | hardcore_pit | compress
     this.crowdModeTimer = 0;
     this.circleMemberCount = 8; // 开圈手动加人数量（4~36 人动态扩圈，同步跟打地下艺！）
+    this.currentBpm = 180;
+    this.circleOpenedSession = false; // 是否处于「已开圈」持久状态（跑圈/死墙/名古屋2小节结束后自动回到静圈待机！）
+    this.lastOpenCirclePhase = '';
+    this.onOpenCirclePhase = null; // (phase, pos) 开圈3阶段动画回调：parting -> forming -> ready
+    this.onCircleSessionRestore = null; // 子活动（如名古屋2小节/死墙）结束后自动回到已开圈待机态！
     this.circleWotageiMove = null; // 'thundersnake' | 'dragoon_spear' | 'muramasa' | 'zensnake' | 'uo_spin'
     this.circleWotageiTimer = 0;
     this.circleWotageiDur = 4.0;
@@ -906,13 +911,17 @@ export class CrowdSystem {
     return true;
   }
 
+  setCurrentBpm(bpm) {
+    this.currentBpm = Math.max(100, Math.min(220, Number(bpm) || 180));
+  }
+
   // 开圈手动加人/减人（4~36 人动态扩圈，同步拉长开圈计时！）
   addCirclePeople(delta = 2) {
     this.circleMemberCount = Math.max(4, Math.min(36, this.circleMemberCount + delta));
-    if (this.crowdMode === 'circle_cw' || this.crowdMode === 'circle_ccw' || this.crowdMode === 'center_aiaiai') {
+    if (this.crowdMode === 'open_circle' || this.crowdMode === 'circle_cw' || this.crowdMode === 'circle_ccw' || this.crowdMode === 'center_aiaiai') {
       const elapsedNow = Math.max(0, (performance.now() - this.modeStartMs) / 1000);
-      this.modeDurationSec = Math.max(this.modeDurationSec, elapsedNow + 14.0);
-      this.crowdModeTimer = Math.max(this.crowdModeTimer, 14.0);
+      this.modeDurationSec = Math.max(this.modeDurationSec, elapsedNow + 24.0);
+      this.crowdModeTimer = Math.max(this.crowdModeTimer, 24.0);
     }
     return this.circleMemberCount;
   }
@@ -1006,6 +1015,18 @@ export class CrowdSystem {
     this.lastWodPhase = '';
     this.lastCompressPhase = '';
     this.lastNagoyaKey = '';
+    if (mode === 'open_circle') {
+      this.circleOpenedSession = true;
+      this.lastOpenCirclePhase = '';
+    } else if (mode === 'normal') {
+      this.circleOpenedSession = false;
+      this.circleWotageiMove = null;
+      this.circleWotageiTimer = 0;
+      this.lastOpenCirclePhase = '';
+    } else if (!['circle_cw', 'circle_ccw', 'wall_of_death', 'center_aiaiai'].includes(mode)) {
+      this.circleOpenedSession = false;
+      this.lastOpenCirclePhase = '';
+    }
     if (mode === 'hardcore_pit') {
       // 开启ハーコーピット瞬间先有 2 名狂热厄介直接冲进圈内开打，其余随时间与玩家出招陆续乱入！
       this.hardcoreJoinTimer = 1.6;
@@ -1286,16 +1307,30 @@ export class CrowdSystem {
     }
 
     if (this.crowdMode !== 'normal' && this.modeDurationSec > 0) {
-      // 使用真实墙钟时间驱动分阶段节奏（名古屋6段 / 死墙4段 / 压缩3段），即使低帧率手机也 100% 精准踩拍不卡顿！
+      // 使用真实墙钟时间驱动分阶段节奏（开圈3段 / 名古屋16拍 / 死墙4段 / 压缩3段），即使低帧率手机也 100% 精准踩拍不卡顿！
       this.moshElapsed = Math.max(0, (performance.now() - this.modeStartMs) / 1000);
       this.crowdModeTimer = Math.max(0, this.modeDurationSec - this.moshElapsed);
       if (this.crowdModeTimer <= 0) {
-        this.crowdMode = 'normal';
-        this.modeDurationSec = 0;
-        this.hardcoreNpcs.forEach((n) => {
-          n.active = false;
-          n.fan.root.visible = false;
-        });
+        if (this.circleOpenedSession && this.crowdMode !== 'open_circle' && ['circle_cw', 'circle_ccw', 'center_aiaiai', 'wall_of_death'].includes(this.crowdMode)) {
+          // 圈内整活（如名古屋2小节 / 死墙 / 跑圈）圆满结束 -> 自动丝滑退回「已开圈」静圈待机，方便继续自由切换下一个整活！
+          this.crowdMode = 'open_circle';
+          this.modeDurationSec = 9999;
+          this.crowdModeTimer = 9999;
+          this.modeStartMs = performance.now() - 2800;
+          this.moshElapsed = 2.8;
+          this.lastOpenCirclePhase = 'ready';
+          this.lastNagoyaKey = '';
+          this.lastWodPhase = '';
+          this.onCircleSessionRestore?.();
+        } else {
+          this.crowdMode = 'normal';
+          this.circleOpenedSession = false;
+          this.modeDurationSec = 0;
+          this.hardcoreNpcs.forEach((n) => {
+            n.active = false;
+            n.fan.root.visible = false;
+          });
+        }
       }
     }
     if (this.resLookTimer > 0) this.resLookTimer -= dt;
@@ -1639,43 +1674,69 @@ export class CrowdSystem {
       }
     }
 
-    // 名古屋式アイアイアイ（真实 2 个八拍 · 6 阶段完整蹲起互动！）：
-    // ① open_crouch (0.0~2.2s): 开圈推大，中心挥手下压示意周围全员蹲下（しゃがみ）！
-    // ② center_point_1 (2.2~4.4s): 圈中心站立，双手笔直向上指天高喊「アイ！アイ！アイ！アイ！」（外圈保持蹲姿蓄力）
-    // ③ ring_rise_1 (4.4~6.6s): 周围蹲着的人全体猛然起身，双手指天跟喊「アイ！アイ！アイ！アイ！」
-    // ④ encore_rush (6.6~8.8s): 外圈全员冲向圆心挤成一团，举拳齐喊「アンコール！アンコール！」
-    // ⑤ push_and_center_2 (8.8~11.0s): 圆心推开人群重开大圈（外圈再蹲），中心再次双手指天高喊「アイ！アイ！アイ！アイ！」
-    // ⑥ ring_rise_2 (11.0~13.2s): 外圈再次齐刷刷起身指天高喊「アイ！アイ！アイ！アイ！」圆满结束两个八拍！
+    // 0) 🌀 开圈清场 3 阶段过程动画（把人拉开，场内逐渐形成大圆圈，与跑圈彻底解耦！）：
+    // ① parting (0.0~1.4s): 中心人群波浪式向外退散，圈内地板逐渐清空！
+    // ② forming (1.4~2.6s): 同担顺着圆周落位，全员面朝圆心鼓掌集结！
+    // ③ ready (2.6s+): 大圈成型！自由在圈内切换 地下艺 / 顺逆跑圈 / 死墙 / 名古屋2小节！
+    const circleRadius = Math.max(2.35, Math.min(this.venue.floorWidth * 0.42, 2.05 + this.circleMemberCount * 0.088));
+    let openCirclePhase = null;
+    if (this.crowdMode === 'open_circle') {
+      if (this.moshElapsed < 1.4) openCirclePhase = 'parting';
+      else if (this.moshElapsed < 2.6) openCirclePhase = 'forming';
+      else openCirclePhase = 'ready';
+
+      if (openCirclePhase !== this.lastOpenCirclePhase) {
+        this.lastOpenCirclePhase = openCirclePhase;
+        this.onOpenCirclePhase?.(openCirclePhase, { x: 0, y: 0.14, z: pitCenterZ });
+      }
+    } else {
+      this.lastOpenCirclePhase = '';
+    }
+
+    // 名古屋式アイアイアイ（严格按当前曲目 BPM 精准覆盖 2 个小节 = 2 × 8 拍 = 16 拍完整蹲起互动！）：
+    // 【第 1 小节 · 1~8 拍】
+    // ① open_crouch (拍 0~2): 压手示意周围全员迅速深蹲（しゃがみ）！
+    // ② center_point_1 (拍 2~5): 圆心站立，双手笔直指天领喊「アイ！アイ！アイ！」
+    // ③ ring_rise_1 (拍 5~8): 外圈全体猛然弹射起身，双手指天跟喊「アイ！アイ！アイ！」
+    // 【第 2 小节 · 9~16 拍】
+    // ④ encore_rush (拍 8~11): 外圈全员冲向圆心团团围住，举拳齐喊「アンコール！アンコール！」
+    // ⑤ push_and_center_2 (拍 11~13.5): 圆心猛推散开重开大圈（外圈再蹲），中心二次双手指天「アイ！アイ！」
+    // ⑥ ring_rise_2 (拍 13.5~16): 外圈二次弹射起身指天大合喊「アイ！アイ！アイ！」圆满收尾两个小节！
     let nagoyaPhase = null;
     let nagoyaRound = 0;
+    let nagoyaBeat = 0;
     let nagoyaCx = 0;
     let nagoyaCz = pitCenterZ;
     let nagoyaLeaderIdx = -1;
     let nagoyaStageT = 0;
     if (this.crowdMode === 'center_aiaiai') {
-      const cycDur = 12.0; // 精确 2 个八拍（每段 2.0s × 6 阶段 = 12.0s 紧凑燃爆！）
-      const cycT = this.moshElapsed % cycDur;
+      const bpm = Math.max(120, Math.min(220, this.currentBpm || 180));
+      const beatDur = 60 / bpm;
+      const cycDur = 16 * beatDur; // 严格等于 2 个 8 拍小节（16 拍）！
+      const cycT = Math.min(cycDur - 0.001, this.moshElapsed % cycDur);
+      const beatPos = cycT / beatDur; // 0.0 ~ 15.999
+      nagoyaBeat = Math.min(16, Math.floor(beatPos) + 1);
       nagoyaRound = Math.floor(this.moshElapsed / cycDur);
-      nagoyaCx = nagoyaRound % 3 === 0 ? 0 : nagoyaRound % 3 === 1 ? -1.15 : 1.15;
-      nagoyaCz = Math.max(zMin + 2.8, Math.min(zMax - 2.2, pitCenterZ + (nagoyaRound % 2 === 0 ? 0 : -0.5)));
-      if (cycT < 2.0) {
+      nagoyaCx = 0;
+      nagoyaCz = pitCenterZ;
+      if (beatPos < 2.0) {
         nagoyaPhase = 'open_crouch';
-        nagoyaStageT = cycT / 2.0;
-      } else if (cycT < 4.0) {
+        nagoyaStageT = beatPos / 2.0;
+      } else if (beatPos < 5.0) {
         nagoyaPhase = 'center_point_1';
-        nagoyaStageT = (cycT - 2.0) / 2.0;
-      } else if (cycT < 6.0) {
+        nagoyaStageT = (beatPos - 2.0) / 3.0;
+      } else if (beatPos < 8.0) {
         nagoyaPhase = 'ring_rise_1';
-        nagoyaStageT = (cycT - 4.0) / 2.0;
-      } else if (cycT < 8.0) {
+        nagoyaStageT = (beatPos - 5.0) / 3.0;
+      } else if (beatPos < 11.0) {
         nagoyaPhase = 'encore_rush';
-        nagoyaStageT = (cycT - 6.0) / 2.0;
-      } else if (cycT < 10.0) {
+        nagoyaStageT = (beatPos - 8.0) / 3.0;
+      } else if (beatPos < 13.5) {
         nagoyaPhase = 'push_and_center_2';
-        nagoyaStageT = (cycT - 8.0) / 2.0;
+        nagoyaStageT = (beatPos - 11.0) / 2.5;
       } else {
         nagoyaPhase = 'ring_rise_2';
-        nagoyaStageT = (cycT - 10.0) / 2.0;
+        nagoyaStageT = (beatPos - 13.5) / 2.5;
       }
 
       // 每轮挑一名「宴/空」精模领舞站在圆心（如果玩家本人就在圆心附近，则让领舞退到外圈由玩家 C 位领舞！）
@@ -1699,14 +1760,20 @@ export class CrowdSystem {
     }
 
     if (this.pitRingMesh) {
-      const showRing = ['hardcore_pit', 'circle_cw', 'circle_ccw', 'mosh', 'wall_of_death', 'center_aiaiai'].includes(this.crowdMode);
+      const showRing = ['open_circle', 'hardcore_pit', 'circle_cw', 'circle_ccw', 'mosh', 'wall_of_death', 'center_aiaiai'].includes(this.crowdMode);
       this.pitRingMesh.visible = showRing;
       if (showRing) {
         this.pitRingMesh.position.x = this.crowdMode === 'center_aiaiai' ? nagoyaCx : 0;
         this.pitRingMesh.position.z = this.crowdMode === 'center_aiaiai' ? nagoyaCz : pitCenterZ;
         const circleScale = 0.72 + (this.circleMemberCount / 36) * 0.65;
+        const openGrow =
+          this.crowdMode === 'open_circle'
+            ? 0.22 + 0.78 * (1 - Math.pow(1 - Math.min(1, this.moshElapsed / 2.2), 2.4))
+            : 1;
         const aiaiScale =
-          this.crowdMode === 'center_aiaiai'
+          this.crowdMode === 'open_circle'
+            ? circleScale * openGrow + Math.sin(elapsed * 5) * 0.03
+            : this.crowdMode === 'center_aiaiai'
             ? nagoyaPhase === 'encore_rush'
               ? 0.42 + Math.sin(elapsed * 12) * 0.05
               : nagoyaPhase === 'push_and_center_2' && nagoyaStageT < 0.35
@@ -1719,6 +1786,10 @@ export class CrowdSystem {
         this.pitRingMesh.material.color.set(
           this.crowdMode === 'hardcore_pit' || this.crowdMode === 'wall_of_death'
             ? '#ef4444'
+            : this.crowdMode === 'open_circle'
+            ? openCirclePhase === 'ready'
+              ? '#22d3ee'
+              : '#facc15'
             : this.crowdMode === 'center_aiaiai'
             ? nagoyaPhase === 'encore_rush'
               ? '#facc15'
@@ -2485,7 +2556,72 @@ export class CrowdSystem {
         fan.rightLeg.hip.rotation.set(0, 0, 0);
         fan.rightLeg.knee.rotation.set(0, 0, 0);
 
-        if (localEvent === 'hardcore_pit') {
+        if (localEvent === 'open_circle') {
+          // ==================== 【🌀 开圈清场 3 阶段动画（把人拉开逐渐成圈 → 圈内自由打艺 / 观演！）】 ====================
+          const isCircleSeat = (idx % 42) < this.circleMemberCount;
+          const seatIdx = idx % Math.max(1, this.circleMemberCount);
+          const seatAng = (seatIdx / Math.max(1, this.circleMemberCount)) * Math.PI * 2;
+          const targetRingR = isCircleSeat
+            ? circleRadius
+            : Math.min(this.venue.floorWidth * 0.45, circleRadius + 1.18 + (idx % 3) * 0.44);
+          const targetRingAng = isCircleSeat ? seatAng : fan.angle;
+          const goalX = Math.max(-this.venue.floorWidth * 0.45, Math.min(this.venue.floorWidth * 0.45, Math.cos(targetRingAng) * targetRingR));
+          const goalZ = Math.max(zMin + 1.15, Math.min(zMax - 0.8, pitCenterZ + Math.sin(targetRingAng) * targetRingR));
+
+          if (openCirclePhase === 'parting') {
+            // 阶段 ① (0~1.4s): 越靠圆心的人越先被拉开向外小跑退散，呈现波浪式清场！
+            const baseDist = Math.hypot(fan.baseX, fan.baseZ - pitCenterZ);
+            const waveDelay = Math.min(0.45, (baseDist / 6.5) * 0.45);
+            const partP = Math.max(0, Math.min(1, (this.moshElapsed - waveDelay) / 1.05));
+            const easeP = 1 - Math.pow(1 - partP, 2.1);
+            x = fan.baseX + (goalX - fan.baseX) * easeP;
+            z = fan.baseZ + (goalZ - fan.baseZ) * easeP;
+            rotY = Math.atan2(goalX - fan.baseX, goalZ - fan.baseZ) + Math.PI;
+            const jog = Math.sin(elapsed * 15 + fan.phase);
+            y += Math.abs(jog) * 0.22 * (1 - Math.abs(partP - 0.5) * 1.4);
+            torsoPitch = -0.18 * (1 - partP * 0.5);
+            fan.leftLeg.hip.rotation.x = jog * 0.58;
+            fan.rightLeg.hip.rotation.x = -jog * 0.58;
+            fan.leftArm.shoulder.rotation.set(1.85 + jog * 0.35, 0, -0.58);
+            fan.rightArm.shoulder.rotation.set(1.85 - jog * 0.35, 0, 0.58);
+          } else if (openCirclePhase === 'forming') {
+            // 阶段 ② (1.4~2.6s): 沿着圆周精准落位，陆续转身面朝圆心举手拍手造势！
+            x = goalX;
+            z = goalZ;
+            rotY = Math.atan2(-x, pitCenterZ - z) + Math.PI;
+            const clap = Math.abs(Math.sin(elapsed * 11 + fan.phase));
+            y += clap * 0.16;
+            torsoPitch = -0.06;
+            fan.leftArm.shoulder.rotation.set(2.05 + clap * 0.45, 0.22, -0.22);
+            fan.leftArm.elbow.rotation.set(0.65, 0, 0);
+            fan.rightArm.shoulder.rotation.set(2.05 + clap * 0.45, -0.22, 0.22);
+            fan.rightArm.elbow.rotation.set(0.65, 0, 0);
+          } else {
+            // 阶段 ③ (2.6s+): 大圈成型！若点选了地下艺/UO转，圈成员全员 1:1 面向圆心同步跟打；否则面向圆心律动欢呼待命！
+            x = goalX;
+            z = goalZ;
+            rotY = Math.atan2(-x, pitCenterZ - z) + Math.PI;
+            if (this.circleWotageiMove && isCircleSeat && fan.exactRig) {
+              if (WOTAGEI_1TO1_IDS.has(this.circleWotageiMove)) {
+                const elapsedW = Math.max(0, (performance.now() - this.circleWotageiStartMs) / 1000);
+                const prog = ((elapsedW / Math.max(0.5, this.circleWotageiDur)) + (seatIdx % 4) * 0.012) % 1;
+                updateExact12JointWotageiRig(fan.exactRig, this.circleWotageiMove, prog, fan.baseColor);
+                usingExactRig = true;
+                poseSolvedByIK = true;
+              } else {
+                const uoAge = Math.max(0, (performance.now() - this.crowdUoSpinStartMs) / 1000);
+                updateExactUoSpinRig(fan.exactRig, Math.max(0.5, uoAge), elapsed * 24 + seatIdx * 0.55, elapsed);
+                usingExactRig = true;
+                poseSolvedByIK = true;
+              }
+            } else {
+              y += Math.abs(Math.sin(beatPhase * Math.PI * 2 + fan.phase * 0.4)) * (isCircleSeat ? 0.20 : 0.14);
+              torsoPitch = -0.08;
+              fan.leftArm.shoulder.rotation.set(2.15 + wave * 0.55, 0, -0.26);
+              fan.rightArm.shoulder.rotation.set(2.15 - wave * 0.55, 0, 0.26);
+            }
+          }
+        } else if (localEvent === 'hardcore_pit') {
           // 围在ハーコーピット外圈的人墙：全员面向圆心推搡助威！
           const wallR = 4.45 + (idx % 3) * 0.58;
           const ang = fan.angle + Math.sin(elapsed * 1.4 + fan.phase) * 0.08;
@@ -2918,8 +3054,14 @@ export class CrowdSystem {
         fan.curZ = targetZ;
       } else {
         const followRate =
-          wodPhase === 'charge' || wodPhase === 'clash'
+          this.crowdMode === 'center_aiaiai'
+            ? 11.5
+            : wodPhase === 'charge' || wodPhase === 'clash'
             ? 8.5
+            : openCirclePhase === 'parting'
+            ? 3.4
+            : openCirclePhase === 'forming'
+            ? 5.2
             : wodPhase === 'parting' || isCompressActive
             ? 3.6
             : 5.4;
@@ -3009,7 +3151,24 @@ export class CrowdSystem {
           if (d < 8.5 && this.contagion.age * 10 > d) localContagion = this.contagion.type;
         }
 
-        if (activeEventType === 'hardcore_pit') {
+        if (activeEventType === 'open_circle') {
+          // 200+ 内场海随开圈过程波浪式向外退散，形成壮观的大圆外圈观众墙面向圆心助威！
+          const dx = m.baseX;
+          const dz = m.baseZ - pitCenterZ;
+          const baseDist = Math.max(0.1, Math.hypot(dx, dz));
+          const minOuterR = Math.min(this.venue.floorWidth * 0.45, circleRadius + 1.05 + (i % 4) * 0.48);
+          if (baseDist < minOuterR) {
+            const waveDelay = Math.min(0.45, (baseDist / 6.5) * 0.45);
+            const partP = Math.max(0, Math.min(1, (this.moshElapsed - waveDelay) / 1.15));
+            const easeP = 1 - Math.pow(1 - partP, 2.0);
+            const curR = baseDist + (minOuterR - baseDist) * easeP;
+            x = Math.max(-this.venue.floorWidth * 0.46, Math.min(this.venue.floorWidth * 0.46, (dx / baseDist) * curR));
+            z = Math.max(zMin + 1.05, Math.min(zMax - 0.65, pitCenterZ + (dz / baseDist) * curR));
+          }
+          yaw = Math.atan2(-x, pitCenterZ - z) + Math.PI;
+          y += Math.abs(Math.sin(elapsed * 10 + m.phase)) * 0.18;
+          armPitch = -0.28 - Math.abs(wave) * 0.65;
+        } else if (activeEventType === 'hardcore_pit') {
           // 200+ 内场海全体外扩让出中央ハーコーピット，并朝圆心沸腾人墙挥拳！
           const dx = m.baseX;
           const dz = m.baseZ - pitCenterZ;
@@ -3162,8 +3321,12 @@ export class CrowdSystem {
         const targetInstZ = Math.max(zMin + 0.65, Math.min(zMax - 0.5, z + m.pushZ));
         // 200+ 内场海同样启用平滑位移跟随，彻底消除切动作瞬间的人群闪现/瞬移！
         const instRate =
-          wodPhase === 'charge' || wodPhase === 'clash'
+          this.crowdMode === 'center_aiaiai'
+            ? 9.5
+            : wodPhase === 'charge' || wodPhase === 'clash'
             ? 8.5
+            : openCirclePhase === 'parting'
+            ? 3.2
             : wodPhase === 'parting' || isCompressActive
             ? 3.6
             : 5.2;
@@ -3232,6 +3395,10 @@ export class CrowdSystem {
       compressPhase,
       massLiftPhase,
       nagoyaPhase,
+      nagoyaBeat,
+      openCirclePhase,
+      circleRadius,
+      crowdMode: this.crowdMode,
       circleMemberCount: this.circleMemberCount,
       secBusyCount,
       secTotalCount: activeSecCount,

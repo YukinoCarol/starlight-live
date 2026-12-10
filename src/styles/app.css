@@ -921,6 +921,64 @@ textarea {
   border-color: rgba(255, 255, 255, 0.45);
 }
 
+/* 开圈专属 2 行自由整活控制台（地下艺 / 顺逆跑圈 / 死墙 / 名古屋2小节） */
+.circle-activity-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(11, 18, 38, 0.92), rgba(9, 12, 28, 0.94));
+  border: 1px solid rgba(34, 211, 238, 0.48);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(34, 211, 238, 0.16);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.circle-hub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.circle-hub-status {
+  font-size: 11px;
+  font-weight: 900;
+  color: #67e8f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.circle-hub-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.circle-hub-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.circle-hub-row .masai-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  text-align: center;
+  padding: 5px 4px;
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* 精装分页动作指令盘（严格 minmax(0,1fr) 等宽卡片，零裁切零遮挡！） */
 .motion-drawer {
   width: min(448px, calc(100vw - 24px));
@@ -1610,18 +1668,30 @@ textarea {
   }
 
   .floor-special-row {
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
     gap: 3px;
   }
   .floor-special-row .action-btn {
-    padding: 7px 2px !important;
-    font-size: 10px !important;
+    padding: 7px 1px !important;
+    font-size: 9.5px !important;
     border-radius: 9px;
     white-space: nowrap;
     overflow: hidden;
   }
   .floor-special-row .action-btn span:last-child {
     display: none;
+  }
+  .circle-activity-hub {
+    padding: 5px 6px;
+    gap: 4px;
+    border-radius: 11px;
+  }
+  .circle-hub-status {
+    font-size: 9.5px;
+  }
+  .circle-hub-row .masai-chip {
+    padding: 4px 2px;
+    font-size: 9px;
   }
 
   /* 动态连携条 / 杆位专属动作条：隐藏键盘快捷键后缀后 5 键完美单行平铺，零裁切！ */

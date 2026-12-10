@@ -1413,55 +1413,135 @@ export default function LiveHUD({
                   </div>
                 )}
 
-                {/* 动态情景连携条（开圈后无缝解锁：开死墙 / 中心アイアイアイ / 騎馬戦 / ハーコー / 空中连携 / 杆位专属！） */}
+                {/* 动态情景连携条（开圈专属自由整活控制台 / 莫什 / 压缩 / 空中连携 / 杆位专属！） */}
                 {activeFloorEvent === 'mosh' ? (
                   <div className="context-combo-bar combo-chain-bar">
                     <button className="masai-chip hold" onClick={() => onAction({ id: 'wall_of_death', label: '🧱 开死墙 / WOD', points: 340 })}>🧱 开死墙</button>
-                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 中心アイアイアイ', points: 300 })}>🫶 中心アイアイ</button>
+                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 名古屋式アイアイ', points: 340 })}>🫶 名古屋2小节</button>
                     <button className="masai-chip on" onClick={() => onCavalryRespond('ride')}>⚔ 騎馬に乗る</button>
-                    <button className="masai-chip" onClick={() => onAction({ id: 'circle_cw', label: '🌀 サークル开圈 ↻', points: 280 })}>🌀 转サークル</button>
+                    <button className="masai-chip" onClick={() => onAction({ id: 'open_circle', label: '🌀 开圈清场', points: 240 })}>🌀 切大圈</button>
                     <button className="masai-chip" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ ハーコー</button>
                   </div>
-                ) : activeFloorEvent === 'circle_cw' || activeFloorEvent === 'circle_ccw' ? (
-                  <div className="context-combo-bar combo-chain-bar">
-                    <button
-                      className="masai-chip on"
-                      onClick={() => onAddCirclePeople?.(2)}
-                      title="手动往开圈里增加 2 名观众并扩大圆圈！（快捷键 +）"
-                    >
-                      ＋ 加人 ({hudState.circleMemberCount || 8})
-                    </button>
-                    <button
-                      className="masai-chip"
-                      onClick={() => onAddCirclePeople?.(-2)}
-                      title="减少圈内人数"
-                    >
-                      －
-                    </button>
-                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'thundersnake', label: '⚡ 雷蛇', points: 255 })}>⚡ 雷蛇</button>
-                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'dragoon_spear', label: '🐉 龙矛', points: 265 })}>🐉 龙矛</button>
-                    <button className="masai-chip hold" onClick={() => onAction({ id: 'wall_of_death', label: '🧱 开死墙 / WOD', points: 340 })}>🧱 死墙</button>
-                    <button className="masai-chip" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 名古屋式アイアイ', points: 340 })}>🫶 名古屋</button>
-                    <button className="masai-chip" onClick={onReverseCircle}>⇄ 逆转</button>
-                    <button className="masai-chip" onClick={onEndFloorEvent}>解散</button>
-                  </div>
-                ) : activeFloorEvent === 'wall_of_death' ? (
-                  <div className="context-combo-bar combo-chain-bar">
-                    <span style={{ fontSize: 10, fontWeight: 900, color: '#fca5a5', whiteSpace: 'nowrap' }}>
-                      {hudState.wodPhase === 'parting'
-                        ? '🧱 ① 左右缓缓分海...'
-                        : hudState.wodPhase === 'taunt'
-                        ? '🔥 ② 对峙煽动蓄力!'
-                        : hudState.wodPhase === 'charge'
-                        ? '⚡ ③ 全速冲锋!!'
-                        : hudState.wodPhase === 'clash'
-                        ? '💥 ④ 中心暴烈对撞!!'
-                        : '⚡ 余波狂跳!'}
-                    </span>
-                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 中心アイアイアイ', points: 300 })}>🫶 中心アイアイ</button>
-                    <button className="masai-chip on" onClick={() => onCavalryRespond('ride')}>⚔ 騎馬に乗る</button>
-                    <button className="masai-chip hold" onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコーピット', points: 320 })}>⚡ ハーコー</button>
-                    <button className="masai-chip" onClick={onEndFloorEvent}>終了</button>
+                ) : ['open_circle', 'circle_cw', 'circle_ccw', 'wall_of_death', 'center_aiaiai'].includes(activeFloorEvent) ? (
+                  <div className="circle-activity-hub">
+                    <div className="circle-hub-head">
+                      <span className="circle-hub-status">
+                        {activeFloorEvent === 'open_circle'
+                          ? hudState.openCirclePhase === 'parting'
+                            ? '🌀 ① 推开人群清场中...'
+                            : hudState.openCirclePhase === 'forming'
+                            ? '⭕ ② 同担落位成圈中...'
+                            : `✨ 大圈成型 (${hudState.circleMemberCount || 8}人) · 自由整活`
+                          : activeFloorEvent === 'circle_cw'
+                          ? `↻ 顺时针跑圈中 (${hudState.circleMemberCount || 8}人)`
+                          : activeFloorEvent === 'circle_ccw'
+                          ? `↺ 逆时针跑圈中 (${hudState.circleMemberCount || 8}人)`
+                          : activeFloorEvent === 'wall_of_death'
+                          ? hudState.wodPhase === 'parting'
+                            ? '🧱 死墙 ① 左右分海...'
+                            : hudState.wodPhase === 'taunt'
+                            ? '🔥 死墙 ② 对峙煽动!'
+                            : hudState.wodPhase === 'charge'
+                            ? '⚡ 死墙 ③ 全速冲锋!!'
+                            : hudState.wodPhase === 'clash'
+                            ? '💥 死墙 ④ 中心对撞!!'
+                            : '⚡ 死墙余波狂跳!'
+                          : (() => {
+                              const b = hudState.nagoyaBeat || 1;
+                              const barNum = b <= 8 ? 1 : 2;
+                              const beatInBar = b <= 8 ? b : b - 8;
+                              const pLabel =
+                                hudState.nagoyaPhase === 'open_crouch'
+                                  ? '示意蹲下'
+                                  : hudState.nagoyaPhase === 'center_point_1'
+                                  ? '中心指天'
+                                  : hudState.nagoyaPhase === 'ring_rise_1'
+                                  ? '外圈起身'
+                                  : hudState.nagoyaPhase === 'encore_rush'
+                                  ? '冲心アンコール!'
+                                  : hudState.nagoyaPhase === 'push_and_center_2'
+                                  ? '推开二次指天'
+                                  : '外圈二次收官!';
+                              return `🫶 名古屋 第${barNum}小节 ${beatInBar}/8拍 · ${pLabel}`;
+                            })()}
+                      </span>
+                      <div className="circle-hub-controls">
+                        <button
+                          className="masai-chip on"
+                          onClick={() => onAddCirclePeople?.(2)}
+                          title="往圈里加 2 名同担并动态扩圈（快捷键 +）"
+                        >
+                          ＋人
+                        </button>
+                        <button className="masai-chip" onClick={() => onAddCirclePeople?.(-2)} title="减少圈内人数">
+                          －
+                        </button>
+                        {activeFloorEvent !== 'open_circle' && (
+                          <button
+                            className="masai-chip"
+                            onClick={() => onAction({ id: 'open_circle', label: '🌀 回到静圈', points: 80 })}
+                            title="回到开圈待机态"
+                          >
+                            ⭕ 静圈
+                          </button>
+                        )}
+                        <button className="masai-chip hold" onClick={onEndFloorEvent} title="解散圆圈并恢复原视角">
+                          × 解散
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 第 1 行：跑圈（顺/逆）· 死墙 · 名古屋式(2小节) */}
+                    <div className="circle-hub-row">
+                      <button
+                        className={`masai-chip ${activeFloorEvent === 'circle_cw' ? 'on' : ''}`}
+                        onClick={() => onAction({ id: 'circle_cw', label: '↻ 顺时针跑圈', points: 280 })}
+                      >
+                        ↻ 顺跑圈
+                      </button>
+                      <button
+                        className={`masai-chip ${activeFloorEvent === 'circle_ccw' ? 'on' : ''}`}
+                        onClick={() => onAction({ id: 'circle_ccw', label: '↺ 逆时针跑圈', points: 280 })}
+                      >
+                        ↺ 逆跑圈
+                      </button>
+                      <button
+                        className={`masai-chip ${activeFloorEvent === 'wall_of_death' ? 'hold' : ''}`}
+                        onClick={() => onAction({ id: 'wall_of_death', label: '🧱 死墙 / WOD', points: 340 })}
+                      >
+                        🧱 死墙
+                      </button>
+                      <button
+                        className={`masai-chip ${activeFloorEvent === 'center_aiaiai' ? 'tate-on' : ''}`}
+                        style={{ flex: '1.38 1 0' }}
+                        onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 名古屋式アイアイ(2小节)', points: 340 })}
+                      >
+                        🫶 名古屋2小节
+                      </button>
+                    </div>
+
+                    {/* 第 2 行：圈内全员 1:1 同步地下艺（雷蛇 / 龙矛 / 村正 / 禅蛇 / 全员 UO 转） */}
+                    <div className="circle-hub-row">
+                      <button className="masai-chip tate-on" onClick={() => onAction({ id: 'thundersnake', label: '⚡ 雷蛇', points: 255 })}>
+                        ⚡ 雷蛇
+                      </button>
+                      <button className="masai-chip tate-on" onClick={() => onAction({ id: 'dragoon_spear', label: '🐉 龙矛', points: 265 })}>
+                        🐉 龙矛
+                      </button>
+                      <button className="masai-chip tate-on" onClick={() => onAction({ id: 'muramasa', label: '⚔ 村正', points: 265 })}>
+                        ⚔ 村正
+                      </button>
+                      <button className="masai-chip tate-on" onClick={() => onAction({ id: 'zensnake', label: '🐍 禅蛇', points: 270 })}>
+                        🐍 禅蛇
+                      </button>
+                      <button
+                        className={`masai-chip ${uoSpinActive ? 'hold' : ''}`}
+                        onClick={() => onUoSpin?.(!uoSpinActive)}
+                        title="点击开启/关闭全员大闪 UO 胸前滚转！"
+                      >
+                        🔥 {uoSpinActive ? '停UO转' : 'UO转'}
+                      </button>
+                    </div>
                   </div>
                 ) : activeFloorEvent === 'compress' ? (
                   <div className="context-combo-bar combo-chain-bar">
@@ -1474,25 +1554,6 @@ export default function LiveHUD({
                     </span>
                     <button className="masai-chip hold" onClick={() => onAction({ id: 'mass_lift', label: '🙌 全体リフト', points: 360 })}>🙌 趁势全体起飞</button>
                     <button className="masai-chip on" onClick={() => onAction({ id: 'mass_surf', label: '🌊 全体サーフ', points: 360 })}>🌊 全体冲浪</button>
-                    <button className="masai-chip" onClick={onEndFloorEvent}>終了</button>
-                  </div>
-                ) : activeFloorEvent === 'center_aiaiai' ? (
-                  <div className="context-combo-bar combo-chain-bar">
-                    <span style={{ fontSize: 10, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>
-                      {hudState.nagoyaPhase === 'open_crouch'
-                        ? '🫶 ① 开圈·示意全员蹲下!'
-                        : hudState.nagoyaPhase === 'center_point_1'
-                        ? '☝ ② 中心指天 アイアイアイ!'
-                        : hudState.nagoyaPhase === 'ring_rise_1'
-                        ? '🙌 ③ 外圈起身 アイアイアイ!'
-                        : hudState.nagoyaPhase === 'encore_rush'
-                        ? '📣 ④ 冲心喊 アンコール!'
-                        : hudState.nagoyaPhase === 'push_and_center_2'
-                        ? '💥 ⑤ 推开再蹲·二次指天!'
-                        : '🔥 ⑥ 外圈二次起身收官!'}
-                    </span>
-                    <button className="masai-chip on" onClick={() => onAddCirclePeople?.(2)}>＋加人({hudState.circleMemberCount || 8})</button>
-                    <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 名古屋式アイアイ', points: 180 })}>🫶 再来2八拍</button>
                     <button className="masai-chip" onClick={onEndFloorEvent}>終了</button>
                   </div>
                 ) : activeFloorEvent === 'surf' ? (
@@ -1658,11 +1719,23 @@ export default function LiveHUD({
                   </button>
                 </div>
 
-                {/* 核心 4 大内场玩法排（规制场也可强行尝试，触发黑衣大檐帽安保冲过来抓捕架出场！） */}
-                <div className="floor-special-row" style={{ gridTemplateColumns: 'repeat(4, minmax(60px, 1fr))' }}>
+                {/* 核心 5 大内场常用玩法排：🌀开圈 / ⚔モッシュ / ⚡ハーコー / ≈サーフ / ↗ダイブ */}
+                <div className="floor-special-row" style={{ gridTemplateColumns: 'repeat(5, minmax(56px, 1fr))' }}>
+                  <button
+                    className={`action-btn ${['open_circle', 'circle_cw', 'circle_ccw', 'wall_of_death', 'center_aiaiai'].includes(activeFloorEvent) ? 'main-jump' : ''}`}
+                    style={{ padding: '7px 2px', fontSize: 11, borderColor: !config.unrestricted ? 'rgba(239, 68, 68, 0.65)' : 'rgba(34, 211, 238, 0.65)' }}
+                    disabled={!area.isFloor}
+                    title={config.unrestricted ? '推开人群清出大圆圈并自动切换「观圈视角」：圈内自由选 地下艺 / 顺逆跑圈 / 死墙 / 名古屋2小节！' : '⚠ 规制场开圈将被黑衣安保架出场！'}
+                    onClick={() => onAction({ id: 'open_circle', label: '🌀 开圈清场', points: 240 })}
+                  >
+                    <span>🌀 开圈</span>
+                    <span style={{ fontSize: 8.5, color: !config.unrestricted ? '#fca5a5' : '#67e8f9' }}>
+                      {!config.unrestricted ? '⚠规制违规' : '清场整活'}
+                    </span>
+                  </button>
                   <button
                     className={`action-btn ${isMoshLocked ? 'main-call' : ''}`}
-                    style={{ padding: '7px 3px', fontSize: 11, borderColor: !config.unrestricted ? 'rgba(239, 68, 68, 0.65)' : undefined }}
+                    style={{ padding: '7px 2px', fontSize: 11, borderColor: !config.unrestricted ? 'rgba(239, 68, 68, 0.65)' : undefined }}
                     disabled={!area.isFloor}
                     title={config.unrestricted ? '全场 Wall of Death 对撞 + 6 组空中騎馬戦' : '⚠ 规制场违规动作！触发将被黑衣安保架出场！'}
                     onClick={() => onAction({ id: 'mosh', label: 'モッシュ / Mosh', points: 260 })}
@@ -1674,7 +1747,7 @@ export default function LiveHUD({
                   </button>
                   <button
                     className={`action-btn ${isHardcorePit ? 'main-call' : ''}`}
-                    style={{ padding: '7px 3px', fontSize: 11, borderColor: 'rgba(244, 63, 94, 0.65)' }}
+                    style={{ padding: '7px 2px', fontSize: 11, borderColor: 'rgba(244, 63, 94, 0.65)' }}
                     disabled={!area.isFloor}
                     title={config.unrestricted ? '开启日式ハーコーピット：解锁 1~6 六套拳脚大招！' : '⚠ 规制场打拳将被黑衣安保抓捕架出场！'}
                     onClick={() => onAction({ id: 'hardcore_pit', label: 'ハーコー / Pit', points: 320 })}
@@ -1684,7 +1757,7 @@ export default function LiveHUD({
                   </button>
                   <button
                     className={`action-btn ${activeFloorEvent === 'surf' ? 'main-call' : ''}`}
-                    style={{ padding: '7px 3px', fontSize: 11, borderColor: !config.unrestricted ? 'rgba(239, 68, 68, 0.65)' : undefined }}
+                    style={{ padding: '7px 2px', fontSize: 11, borderColor: !config.unrestricted ? 'rgba(239, 68, 68, 0.65)' : undefined }}
                     disabled={!area.isFloor}
                     title={config.unrestricted ? '相对舞台横躺滚海冲浪（可无缝衔接 リフト / 二段ダイブ！）' : '⚠ 规制场冲浪将被黑衣安保架出场！'}
                     onClick={() => onAction({ id: 'surf', label: 'サーフ / Surf', points: 320 })}
@@ -1696,7 +1769,7 @@ export default function LiveHUD({
                   </button>
                   <button
                     className="action-btn"
-                    style={{ padding: '7px 3px', fontSize: 11, borderColor: !config.unrestricted ? 'rgba(239, 68, 68, 0.65)' : undefined }}
+                    style={{ padding: '7px 2px', fontSize: 11, borderColor: !config.unrestricted ? 'rgba(239, 68, 68, 0.65)' : undefined }}
                     disabled={!area.isFloor}
                     title={config.unrestricted ? '飞跃扑入人群无缝转横躺冲浪！' : '⚠ 规制场跳水将被黑衣安保架出场！'}
                     onClick={() => onAction({ id: 'dive', label: 'ダイブ / Dive', points: 350 })}
