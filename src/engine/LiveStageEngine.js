@@ -13,6 +13,36 @@ import {
   applyHardcoreToAvatar,
   applyHardcoreToFirstPerson,
 } from './HardcoreMoshChoreographer';
+import {
+  WOTAGEI_1TO1_IDS,
+  getWotageiDurationSec,
+  applyWotageiPoseToAvatar,
+  applyWotageiPoseToFirstPerson,
+} from './WotageiPosePlayer';
+
+// 将 3D 舞台 LED 屏的 4 个角点按摄像机近平面 (z <= -nearZ) 裁剪，避免斜视角或近距离时投影翻转爆炸
+function clipPolygonNearPlane(camPts, nearZ = -0.18) {
+  const out = [];
+  const n = camPts.length;
+  for (let i = 0; i < n; i++) {
+    const a = camPts[i];
+    const b = camPts[(i + 1) % n];
+    const aIn = a.z <= nearZ;
+    const bIn = b.z <= nearZ;
+    if (aIn) out.push(a);
+    if (aIn !== bIn) {
+      const t = (nearZ - a.z) / (b.z - a.z);
+      out.push(
+        new THREE.Vector3(
+          a.x + (b.x - a.x) * t,
+          a.y + (b.y - a.y) * t,
+          nearZ
+        )
+      );
+    }
+  }
+  return out;
+}
 
 export const CAMERA_MODES = [
   { id: 'fp', label: '主観' },
@@ -93,19 +123,49 @@ export class LiveStageEngine {
     this.width = container.clientWidth || window.innerWidth;
     this.height = container.clientHeight || window.innerHeight;
 
-    // 主 WebGL 渲染器（纯 WebGL 渲染，杜绝 CSS3D + WebGL 混合导致的 Windows GPU 视频黑屏！）
+    // 主 WebGL 渲染器（开启 alpha: true 以支持 3D LED 主大屏像素级深度镂空，让 B站官方 MV 零抖动精准嵌合于 3D 舞台大屏内部且 3D 偶像立于视频前方！）
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: false,
+      alpha: true,
+      premultipliedAlpha: true,
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
+    this.renderer.setClearColor(0x070712, 1);
     this.renderer.setSize(this.width, this.height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
+
+    // 3D 舞台 LED 主屏像素级透明镂空材质（仅将 LED 屏幕通过 Z 深度测试的像素清零 alpha，确保 3D 偶像/人群永远站在大屏视频前方！）
+    this._screenPunchMat = new THREE.ShaderMaterial({
+      vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0); }',
+      transparent: false,
+      depthTest: true,
+      depthWrite: true,
+      blending: THREE.NoBlending,
+      side: THREE.FrontSide,
+    });
+    this._savedMainScreenMat = null;
+    this.stageEmbedActive = false;
+    this._embedCameraEl = null;
+    this._embedPlaneEl = null;
+    this._embedLastCamCss = '';
+    this._embedLastObjCss = '';
+    this._scrWorldPos = new THREE.Vector3();
+    this._scrWorldQuat = new THREE.Quaternion();
+    this._scrWorldScale = new THREE.Vector3();
+    this._scrObjMatrix = new THREE.Matrix4();
+    this._scrScaleVec = new THREE.Vector3();
+    this._scrNormal = new THREE.Vector3();
+    this._scrToCam = new THREE.Vector3();
+    this._scrCorners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    this._scrProjTmp = new THREE.Vector3();
+    this._embedLastRectKey = '';
+    this.currentBpm = 175;
 
     // 场景与主摄像机
     this.scene = new THREE.Scene();
@@ -462,11 +522,138 @@ export class LiveStageEngine {
     this.screenInfo = { ...this.screenInfo, ...info };
   }
 
+  setCurrentBpm(bpm) {
+    this.currentBpm = Math.max(100, Math.min(220, Number(bpm) || 175));
+  }
+
+  bindStageEmbedElements(cameraEl, planeEl) {
+    this._embedCameraEl = cameraEl || null;
+    this._embedPlaneEl = planeEl || null;
+    this._embedLastRectKey = '';
+    if (this.stageEmbedActive) {
+      this._updateStageEmbedTransform();
+    }
+  }
+
+  setStageEmbedActive(active) {
+    this.stageEmbedActive = Boolean(active);
+    this._embedLastRectKey = '';
+    this._applyMainScreenPunchMaterial();
+    if (this.stageEmbedActive) {
+      this._updateStageEmbedTransform();
+    }
+  }
+
+  _applyMainScreenPunchMaterial() {
+    if (!this.mainScreenMesh) return;
+    if (this.stageEmbedActive) {
+      if (this.mainScreenMesh.material !== this._screenPunchMat) {
+        this._savedMainScreenMat = this.mainScreenMesh.material;
+        this.mainScreenMesh.material = this._screenPunchMat;
+      }
+    } else if (this._savedMainScreenMat && this.mainScreenMesh.material === this._screenPunchMat) {
+      this.mainScreenMesh.material = this._savedMainScreenMat;
+      this._savedMainScreenMat = null;
+    }
+  }
+
+  _updateStageEmbedTransform() {
+    if (!this.stageEmbedActive || !this._embedPlaneEl || !this.mainScreenMesh || !this.camera) {
+      return;
+    }
+    this.camera.updateMatrixWorld();
+    this.mainScreenMesh.updateMatrixWorld(true);
+
+    this.mainScreenMesh.getWorldPosition(this._scrWorldPos);
+    this.mainScreenMesh.getWorldQuaternion(this._scrWorldQuat);
+    this.mainScreenMesh.getWorldScale(this._scrWorldScale);
+
+    // 背面朝向时自动隐藏，防止舞台后方视角穿帮
+    this._scrNormal.set(0, 0, 1).applyQuaternion(this._scrWorldQuat);
+    this._scrToCam.subVectors(this.camera.position, this._scrWorldPos);
+    const frontFacing = this._scrNormal.dot(this._scrToCam) > 0.05;
+    if (!frontFacing) {
+      this._embedPlaneEl.style.visibility = 'hidden';
+      return;
+    }
+
+    const geoParams = this.mainScreenMesh.geometry?.parameters;
+    const hw = ((geoParams?.width || this.screenBounds?.w || 10) * Math.abs(this._scrWorldScale.x || 1)) * 0.5;
+    const hh = ((geoParams?.height || this.screenBounds?.h || 5.6) * Math.abs(this._scrWorldScale.y || 1)) * 0.5;
+
+    // 计算 LED 屏幕 4 个精确 3D 角点在摄像机空间中的坐标并做近平面裁剪
+    const offsets = [
+      [-hw, hh],
+      [hw, hh],
+      [hw, -hh],
+      [-hw, -hh],
+    ];
+    const camPts = [];
+    for (let i = 0; i < 4; i++) {
+      this._scrCorners[i]
+        .set(offsets[i][0], offsets[i][1], 0)
+        .applyQuaternion(this._scrWorldQuat)
+        .add(this._scrWorldPos)
+        .applyMatrix4(this.camera.matrixWorldInverse);
+      camPts.push(this._scrCorners[i]);
+    }
+
+    const clipped = clipPolygonNearPlane(camPts, -0.18);
+    if (clipped.length < 3) {
+      this._embedPlaneEl.style.visibility = 'hidden';
+      return;
+    }
+
+    const w = this.width;
+    const h = this.height;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    for (let i = 0; i < clipped.length; i++) {
+      this._scrProjTmp.copy(clipped[i]).applyMatrix4(this.camera.projectionMatrix);
+      const sx = (this._scrProjTmp.x * 0.5 + 0.5) * w;
+      const sy = (-this._scrProjTmp.y * 0.5 + 0.5) * h;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+
+    // 限制在合理可视范围内，同时保留完整贴合比例（WebGL 像素级深度镂空会自动裁成精确 3D 透视四边形并让 3D 偶像立在视频前方！）
+    const pad = 2;
+    const left = Math.round(minX - pad);
+    const top = Math.round(minY - pad);
+    const boxW = Math.round(maxX - minX + pad * 2);
+    const boxH = Math.round(maxY - minY + pad * 2);
+
+    if (boxW < 24 || boxH < 16 || left + boxW < 0 || left > w || top + boxH < 0 || top > h) {
+      this._embedPlaneEl.style.visibility = 'hidden';
+      return;
+    }
+
+    this._embedPlaneEl.style.visibility = 'visible';
+    const rectKey = `${left},${top},${boxW},${boxH}`;
+    if (this._embedLastRectKey !== rectKey) {
+      this._embedLastRectKey = rectKey;
+      // 使用纯 2D left/top/width/height（绝不套 CSS 3D matrix3d/preserve-3d！），彻底规避 Chromium 跨域 iframe <video> 硬件层脱位黑块 Bug！
+      this._embedPlaneEl.style.left = `${left}px`;
+      this._embedPlaneEl.style.top = `${top}px`;
+      this._embedPlaneEl.style.width = `${boxW}px`;
+      this._embedPlaneEl.style.height = `${boxH}px`;
+    }
+  }
+
   setLocalVideoElement(videoEl) {
     if (this.videoTexture) {
       this.videoTexture.dispose();
       this.videoTexture = null;
     }
+    const targetMat =
+      this.mainScreenMesh?.material === this._screenPunchMat
+        ? this._savedMainScreenMat
+        : this.mainScreenMesh?.material;
     if (videoEl) {
       const vt = new THREE.VideoTexture(videoEl);
       vt.colorSpace = THREE.SRGBColorSpace;
@@ -474,15 +661,15 @@ export class LiveStageEngine {
       vt.magFilter = THREE.LinearFilter;
       vt.generateMipmaps = false;
       this.videoTexture = vt;
-      if (this.mainScreenMesh) {
-        this.mainScreenMesh.material.map = vt;
-        this.mainScreenMesh.material.toneMapped = false;
-        this.mainScreenMesh.material.needsUpdate = true;
+      if (targetMat) {
+        targetMat.map = vt;
+        targetMat.toneMapped = false;
+        targetMat.needsUpdate = true;
       }
-    } else if (this.mainScreenMesh) {
-      this.mainScreenMesh.material.map = this.stageScreen.tex;
-      this.mainScreenMesh.material.toneMapped = true;
-      this.mainScreenMesh.material.needsUpdate = true;
+    } else if (targetMat) {
+      targetMat.map = this.stageScreen.tex;
+      targetMat.toneMapped = true;
+      targetMat.needsUpdate = true;
     }
   }
 
@@ -699,7 +886,7 @@ export class LiveStageEngine {
     return this.crowdSystem.addCirclePeople(delta);
   }
 
-  // 按住 T 键（或手机按钮）持续开大闪 UO 并高速转圈（UO グルグル）！
+  // 按住 T 键（或手机按钮）持续开大闪 UO 并在胸前双棒交替滚转（UO グルグル）！同时触发全场「宴 / 空」猴子跟随开双橙大闪一起滚转！
   setUoSpin(active) {
     if (active) {
       const wasActive = this.uoSpinActive;
@@ -714,7 +901,8 @@ export class LiveStageEngine {
           2.2
         );
         this.crowdSystem.propagatePlayerAction('uo', this.playerPos);
-        this.crowdSystem.setCircleWotageiMove('uo_spin', 5.0);
+        this.crowdSystem.setCircleWotageiMove('uo_spin', 6.5);
+        this.crowdSystem.triggerCrowdUoSpin(7.0);
       }
       this._syncPlayerVisuals();
     } else if (this.uoSpinActive) {
@@ -826,16 +1014,12 @@ export class LiveStageEngine {
     const hcMove = HARDCORE_MOVES.find((m) => m.id === actionId);
     const dur = hcMove
       ? hcMove.duration
+      : WOTAGEI_1TO1_IDS.has(actionId)
+      ? getWotageiDurationSec(actionId, this.currentBpm)
       : actionId === 'elbow_push'
       ? 0.56
       : actionId === 'ochi_kobushi'
       ? 2.6
-      : actionId === 'zensnake'
-      ? 5.0
-      : actionId === 'dragoon_spear'
-      ? 4.2
-      : actionId === 'thundersnake' || actionId === 'muramasa'
-      ? 4.0
       : actionId === 'rosario' || actionId === 'amaterasu'
       ? 4.0
       : actionId === 'romance'
@@ -1109,9 +1293,11 @@ export class LiveStageEngine {
 
       if (res.mainScreenMesh) {
         this.mainScreenMesh = res.mainScreenMesh;
+        this._savedMainScreenMat = null;
         this.mainScreenMesh.material.map = this.videoTexture || this.stageScreen.tex;
         this.mainScreenMesh.material.toneMapped = false;
         this.mainScreenMesh.material.needsUpdate = true;
+        this._applyMainScreenPunchMaterial();
       }
       if (res.mainScreenBounds) {
         this.screenBounds = res.mainScreenBounds;
@@ -1234,6 +1420,8 @@ export class LiveStageEngine {
     mainScreen.position.copy(scrPos);
     this.venueGroup.add(mainScreen);
     this.mainScreenMesh = mainScreen;
+    this._savedMainScreenMat = null;
+    this._applyMainScreenPunchMaterial();
 
     const frame = new THREE.Mesh(
       new THREE.BoxGeometry(scrW + 0.34, scrH + 0.34, 0.18),
@@ -1559,6 +1747,10 @@ export class LiveStageEngine {
       this._renderSideImag(elapsed);
     }
 
+    if (this.stageEmbedActive) {
+      this._updateStageEmbedTransform();
+    }
+
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1759,6 +1951,9 @@ export class LiveStageEngine {
 
     if (this.uoSpinActive) {
       this.uoFlashTimer = Math.max(this.uoFlashTimer, 2.5);
+      if ((this.crowdSystem.crowdUoSpinTimer || 0) < 2.2) {
+        this.crowdSystem.triggerCrowdUoSpin(5.0);
+      }
     } else if (this.uoFlashTimer > 0) {
       this.uoFlashTimer -= dt;
     }
@@ -1846,7 +2041,20 @@ export class LiveStageEngine {
       }
     }
 
-    // 3. 同步 3D 玩家化身位置与双腿动力学（含日式ハーコー拳脚 + 无缝起飞/横躺滚海/飞跃扑跳！）
+    // 2.6 MygoLivePractice 1:1 真实 12 关节地下艺精确回放（雷蛇 / 龙矛 / 村正 / 禅蛇）
+    const isWotagei1to1 = WOTAGEI_1TO1_IDS.has(act) && !surfMode && !hardcorePose;
+    let wotagei1to1Pose = null;
+    if (isWotagei1to1 && this.playerAvatar) {
+      const wProg = Math.min(0.9999, this.actionState.timer / Math.max(0.5, this.actionState.duration));
+      wotagei1to1Pose = applyWotageiPoseToAvatar(this.playerAvatar, act, wProg, 0.90);
+      if (wotagei1to1Pose) {
+        applyWotageiPoseToFirstPerson(this.fpRig, wotagei1to1Pose, dt);
+        choreo.trailActive = true;
+        choreo.trailIntensity = Math.max(choreo.trailIntensity || 0, 0.95);
+      }
+    }
+
+    // 3. 同步 3D 玩家化身位置与双腿动力学（含 1:1 地下艺 + 日式ハーコー拳脚 + 无缝起飞/横躺滚海/飞跃扑跳！）
     if (this.playerAvatar) {
       const av = this.playerAvatar;
 
@@ -1857,6 +2065,14 @@ export class LiveStageEngine {
           { x: this.playerPos.x, y: feetY, z: this.playerPos.z },
           this.playerYaw
         );
+      } else if (wotagei1to1Pose) {
+        av.root.position.set(
+          this.playerPos.x + wotagei1to1Pose.offsetX,
+          feetY + wotagei1to1Pose.bodyDrop + wotagei1to1Pose.jumpLift,
+          this.playerPos.z
+        );
+        this._qTargetPose.setFromEuler(new THREE.Euler(0, this.playerYaw, 0));
+        av.root.quaternion.copy(this._qTargetPose);
       } else if (surfMode) {
         // 相对舞台横躺滚海四元数（身体平行舞台前沿 X 轴，头朝 -X、脚朝 +X，绕自身脊柱轴向舞台 -Z 方向顺势翻滚！）
         this._qHoriz.setFromAxisAngle(this._axisZ, Math.PI * 0.5);
@@ -1964,14 +2180,14 @@ export class LiveStageEngine {
             const baseKnee = this.masai.sulking ? 1.45 : Math.max(squatBend, tuckBend);
 
             av.leftLeg.hip.rotation.set(baseKnee * 0.88, 0, 0);
-            av.leftLeg.knee.rotation.x = -baseKnee * 1.52;
+            av.leftLeg.knee.rotation.set(-baseKnee * 1.52, 0, 0);
 
             if (masaiState.kickPhase > 0.05) {
               av.rightLeg.hip.rotation.set(masaiState.kickPhase * 1.25, 0, 0);
-              av.rightLeg.knee.rotation.x = -masaiState.kickPhase * 0.25;
+              av.rightLeg.knee.rotation.set(-masaiState.kickPhase * 0.25, 0, 0);
             } else {
               av.rightLeg.hip.rotation.set(baseKnee * 0.88, 0, 0);
-              av.rightLeg.knee.rotation.x = -baseKnee * 1.52;
+              av.rightLeg.knee.rotation.set(-baseKnee * 1.52, 0, 0);
             }
           }
         }
@@ -2352,11 +2568,14 @@ export class LiveStageEngine {
     this.imagCamera.lookAt(p.x, p.y + 1.18, p.z);
 
     const prevFP = this.fpRig.rig.visible;
+    const punched = this.mainScreenMesh && this.mainScreenMesh.material === this._screenPunchMat && this._savedMainScreenMat;
+    if (punched) this.mainScreenMesh.material = this._savedMainScreenMat;
     this.fpRig.rig.visible = false;
     this.renderer.setRenderTarget(this.imagTarget);
     this.renderer.render(this.scene, this.imagCamera);
     this.renderer.setRenderTarget(null);
     this.fpRig.rig.visible = prevFP;
+    if (punched) this.mainScreenMesh.material = this._screenPunchMat;
   }
 
   dispose() {

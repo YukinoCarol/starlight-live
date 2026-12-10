@@ -57,7 +57,8 @@ export default function LiveHUD({
   onLiveTapBpm,
   dockOnStage,
   onToggleDockOnStage,
-  stageScreenRect,
+  stageScreenInteract,
+  onToggleStageScreenInteract,
   uoSpinActive,
   onUoSpin,
   onAddCirclePeople,
@@ -778,16 +779,18 @@ export default function LiveHUD({
                   </div>
                 )}
 
-                {/* 官方真原唱 / B站MV 悬浮小屏坞（支持一键「投大屏」贴合 3D 舞台大屏，或收回左上角 / 仅听原声！） */}
+                {/* 官方真原唱 / B站MV 悬浮小屏坞（支持一键「投大屏」60fps 精准贴合 3D 舞台 LED 屏，或收回左上角 / 仅听原声！） */}
                 {stageDockSource ? (
                   <StageMediaDock
                     activeSource={stageDockSource}
-                    audioSourcePref={audioSourcePref}
                     onSwitchAudioSource={onSwitchAudioSource}
                     onTapBpm={onLiveTapBpm}
                     dockOnStage={dockOnStage}
                     onToggleDockOnStage={onToggleDockOnStage}
-                    stageScreenRect={stageScreenRect}
+                    stageScreenInteract={stageScreenInteract}
+                    onToggleStageScreenInteract={onToggleStageScreenInteract}
+                    showStageIdols={showStageIdols}
+                    onToggleStageIdols={onToggleStageIdols}
                     compactMobile={typeof window !== 'undefined' && window.innerWidth <= 768}
                   />
                 ) : (currentSong?.bvid || currentSong?.neteaseId) && !tabCaptureActive ? (

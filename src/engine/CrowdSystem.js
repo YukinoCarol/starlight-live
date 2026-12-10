@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HARDCORE_MOVES, evaluateHardcorePose } from './HardcoreMoshChoreographer';
+import { applyWotageiPoseToAvatar, WOTAGEI_1TO1_IDS } from './WotageiPosePlayer';
 
 function createNpcShirtTexture(bgHex, title, subtitle, textColor = '#ffffff', borderColor = null) {
   const canvas = document.createElement('canvas');
@@ -231,8 +232,9 @@ function buildHeroFan({
   const isStaff = role === 'staff' || role === 'security';
   const isGripper = role === 'frontRail' || role === 'manager';
   const isBareHand = role === 'cavalry_rider' || role === 'hc_mosher' || role === 'kabeko';
+  const isDualStickRole = role === 'monkey' || role === 'runner';
   const leftArm = buildArm(-1, !isStaff && !isGripper && !isBareHand);
-  const rightArm = buildArm(1, !isStaff && !isGripper && !isBareHand && Math.random() < 0.45);
+  const rightArm = buildArm(1, !isStaff && !isGripper && !isBareHand && (isDualStickRole || Math.random() < 0.45));
 
   // 不在人物头顶悬浮文字牌，全部通过衣服前胸/后背大字印花（前管 / 壁子 / 猴 / 安保 SECURITY）与黑衣大檐帽直观区分！
   const tagSprite = null;
@@ -314,6 +316,9 @@ export class CrowdSystem {
     this.circleMemberCount = 8; // 开圈手动加人数量（4~36 人动态扩圈，同步跟打地下艺！）
     this.circleWotageiMove = null; // 'thundersnake' | 'dragoon_spear' | 'muramasa' | 'zensnake' | 'uo_spin'
     this.circleWotageiTimer = 0;
+    this.circleWotageiDur = 4.0;
+    this.circleWotageiStartMs = 0;
+    this.crowdUoSpinTimer = 0; // 玩家开大闪转圈后，后区「宴/空」厄介(猴子)跟随全员开双大闪在胸前交替滚转！
 
     // 专属动态角色池：黑衣大檐帽安保 / 壁子人墙 / 后区猴子军团
     this.securityGuards = [];
@@ -864,10 +869,25 @@ export class CrowdSystem {
     return this.circleMemberCount;
   }
 
-  // 开圈地下艺同步（在开圈期间触发雷蛇/龙矛/村正/禅蛇/UO转圈，圈内成员自动朝向圆心跟打！）
+  // 开圈地下艺同步（在开圈期间触发雷蛇/龙矛/村正/禅蛇/UO转圈，圈内成员自动朝向圆心 1:1 跟打！）
   setCircleWotageiMove(moveId, duration = 4.2) {
     this.circleWotageiMove = moveId || null;
     this.circleWotageiTimer = moveId ? duration : 0;
+    this.circleWotageiDur = Math.max(0.5, duration);
+    this.circleWotageiStartMs = performance.now();
+  }
+
+  // 玩家按住 T 开大闪转圈时，引爆全场「宴 / 空」厄介（猴子）与周围观众集体掰亮双大闪，在胸前高速交替滚转！
+  triggerCrowdUoSpin(duration = 6.5) {
+    this.crowdUoSpinTimer = Math.max(this.crowdUoSpinTimer, duration);
+    const activeCount = Math.floor(this.maxCount * this.density);
+    for (let k = 0; k < Math.min(90, activeCount); k++) {
+      const rIdx = Math.floor(Math.random() * activeCount);
+      if (this.instMeta[rIdx] && !this.instMeta[rIdx].onStand) {
+        this.instMeta[rIdx].uoTimer = Math.max(this.instMeta[rIdx].uoTimer, duration);
+      }
+    }
+    this.onCrowdEventLabel?.('🔥 全场「宴 / 空」厄介跟随开大闪 UO！胸前双棒高速交替滚转中！！');
   }
 
   setMode(mode, duration = 9.0) {
@@ -1090,6 +1110,7 @@ export class CrowdSystem {
     if (this.playerRailBrawlCooldown > 0) this.playerRailBrawlCooldown = Math.max(0, this.playerRailBrawlCooldown - dt);
     if (this.playerKabekoBlockCooldown > 0) this.playerKabekoBlockCooldown = Math.max(0, this.playerKabekoBlockCooldown - dt);
     if (this.massSurfTimer > 0) this.massSurfTimer = Math.max(0, this.massSurfTimer - dt);
+    if (this.crowdUoSpinTimer > 0) this.crowdUoSpinTimer = Math.max(0, this.crowdUoSpinTimer - dt);
     if (this.massLiftTimer > 0) {
       this.massLiftTimer = Math.max(0, this.massLiftTimer - dt);
       this.massLiftElapsed += dt;
@@ -1885,6 +1906,7 @@ export class CrowdSystem {
       let rotY = 0;
       let torsoPitch = 0;
       let torsoYaw = 0;
+      let poseSolvedByIK = false;
 
       // 检查是否被玩家动作涟漪传染！
       let contagionType = null;
@@ -2171,38 +2193,30 @@ export class CrowdSystem {
           const isCircleSeat = (idx % 42) < this.circleMemberCount;
           const dynamicR = Math.max(2.15, Math.min(this.venue.floorWidth * 0.43, 1.95 + this.circleMemberCount * 0.088));
           if (this.circleWotageiMove && isCircleSeat && localEvent !== 'mini_circle') {
-            // 吸收 MygoLivePractice：手动加进圈的成员面向圆心，同步跟打雷蛇/龙矛/村正/禅蛇地下艺！
+            // 吸收 MygoLivePractice：手动加进圈的成员面向圆心，1:1 精确跟打雷蛇/龙矛/村正/禅蛇或胸前 UO 滚转！
             const seatIdx = idx % Math.max(1, this.circleMemberCount);
             const seatAng = (seatIdx / Math.max(1, this.circleMemberCount)) * Math.PI * 2;
             x = Math.cos(seatAng) * dynamicR;
             z = Math.max(zMin + 1.1, Math.min(zMax - 0.8, pitCenterZ + Math.sin(seatAng) * dynamicR));
             rotY = Math.atan2(-x, pitCenterZ - z) + Math.PI;
-            const ph = elapsed * 6.5 + seatIdx * 0.22;
-            const sw = Math.sin(ph);
-            const cs = Math.cos(ph);
-            if (this.circleWotageiMove === 'uo_spin') {
-              const sp = elapsed * 13.5 + seatIdx * 0.3;
-              fan.leftArm.shoulder.rotation.set(2.35 + Math.sin(sp) * 0.32, 0, -0.45 + Math.cos(sp) * 0.3);
-              fan.rightArm.shoulder.rotation.set(2.35 + Math.sin(sp + 0.4) * 0.32, 0, 0.45 - Math.cos(sp + 0.4) * 0.3);
-              y += Math.abs(Math.sin(ph * 0.5)) * 0.14;
-            } else if (this.circleWotageiMove === 'dragoon_spear') {
-              const spear = Math.max(0, sw);
-              torsoPitch = -0.14;
-              fan.leftArm.shoulder.rotation.set(1.05, 0, -1.22 * spear - 0.25);
-              fan.rightArm.shoulder.rotation.set(1.55 + spear * 1.48, 0, 0.22);
-              y += spear * 0.16;
-            } else if (this.circleWotageiMove === 'muramasa') {
-              const deep = Math.max(0, -sw);
-              torsoPitch = -0.62 * deep;
-              y += -0.26 * deep + Math.max(0, sw) * 0.14;
-              fan.leftArm.shoulder.rotation.set(1.75 + sw * 1.15, 0, -0.45 - cs * 0.85);
-              fan.rightArm.shoulder.rotation.set(1.75 - sw * 1.15, 0, 0.45 + cs * 0.85);
+            if (WOTAGEI_1TO1_IDS.has(this.circleWotageiMove)) {
+              const elapsedW = Math.max(0, (performance.now() - this.circleWotageiStartMs) / 1000);
+              const prog = ((elapsedW / Math.max(0.5, this.circleWotageiDur)) + (seatIdx % 4) * 0.012) % 1;
+              const pInfo = applyWotageiPoseToAvatar(fan, this.circleWotageiMove, prog, 0.84);
+              if (pInfo) {
+                y += pInfo.bodyDrop + pInfo.jumpLift;
+                poseSolvedByIK = true;
+              }
             } else {
-              // 雷蛇 / 禅蛇：大幅交替高扫与展翼！
-              torsoPitch = -0.16 + sw * 0.16;
-              y += Math.max(0, cs) * 0.22;
-              fan.leftArm.shoulder.rotation.set(1.92 + sw * 0.96, 0, -0.52 - cs * 0.88);
-              fan.rightArm.shoulder.rotation.set(1.92 - sw * 0.96, 0, 0.52 + cs * 0.88);
+              // 圈内全员同步胸前交替 UO 滚转！
+              const pL = elapsed * 16.0 + seatIdx * 0.4;
+              const pR = pL + Math.PI;
+              torsoPitch = -0.14;
+              fan.leftArm.shoulder.rotation.set(1.58 + Math.sin(pL) * 0.50, 0.18, 0.28);
+              fan.leftArm.elbow.rotation.set(1.08 + Math.cos(pL) * 0.58, 0, 0);
+              fan.rightArm.shoulder.rotation.set(1.58 + Math.sin(pR) * 0.50, -0.18, -0.28);
+              fan.rightArm.elbow.rotation.set(1.08 + Math.cos(pR) * 0.58, 0, 0);
+              y += Math.abs(Math.sin(elapsed * 8 + fan.phase)) * 0.14;
             }
           } else if (isCircleSeat || localEvent === 'mini_circle') {
             fan.angle += dt * (localEvent === 'mini_circle' ? 2.7 : 3.25) * dir;
@@ -2503,6 +2517,17 @@ export class CrowdSystem {
             fan.leftArm.shoulder.rotation.set(2.6 + Math.sin(elapsed * 12 + fan.phase) * 0.28, 0, -0.42);
             fan.rightArm.shoulder.rotation.set(2.6 - Math.sin(elapsed * 12 + fan.phase) * 0.28, 0, 0.42);
           }
+        } else if (this.crowdUoSpinTimer > 0 && (fan.role === 'monkey' || fan.role === 'runner')) {
+          // 🔥 玩家开大闪转圈后：全场「宴 / 空」厄介(猴子)与活跃跑圈团跟随集体掰亮双大闪，在胸前高速交替滚转！
+          const pL = elapsed * 16.0 + fan.phase;
+          const pR = pL + Math.PI;
+          const hop = Math.abs(Math.sin(elapsed * 8.5 + fan.phase));
+          y += hop * 0.16;
+          torsoPitch = -0.14;
+          fan.leftArm.shoulder.rotation.set(1.58 + Math.sin(pL) * 0.50, 0.18, 0.28);
+          fan.leftArm.elbow.rotation.set(1.08 + Math.cos(pL) * 0.58, 0, 0);
+          fan.rightArm.shoulder.rotation.set(1.58 + Math.sin(pR) * 0.50, -0.18, -0.28);
+          fan.rightArm.elbow.rotation.set(1.08 + Math.cos(pR) * 0.58, 0, 0);
         } else if (isOchisabi || localEvent === 'kecha_wave') {
           torsoPitch = -0.24;
           const k = Math.sin(elapsed * 13 + fan.phase) * 0.45;
@@ -2579,14 +2604,15 @@ export class CrowdSystem {
         fan.rightArm.shoulder.rotation.set(1.65, 0, 0.85 * st);
       }
 
-      // UO 大闪变色同步
-      const useUO = contagionType === 'uo' || (isOchisabi && idx % 3 === 0);
+      // UO 大闪变色同步（玩家按 T 转圈时，「宴 / 空」厄介全体双大闪爆亮！）
+      const isMonkeyUoSpin = this.crowdUoSpinTimer > 0 && (fan.role === 'monkey' || fan.role === 'runner');
+      const useUO = isMonkeyUoSpin || contagionType === 'uo' || (isOchisabi && idx % 3 === 0);
       if (fan.leftArm.stickMat) fan.leftArm.stickMat.color.copy(useUO ? uoOrange : fan.baseColor);
       if (fan.rightArm.stickMat) fan.rightArm.stickMat.color.copy(useUO ? uoOrange : fan.baseColor);
 
-      fan.torsoPivot.rotation.x = torsoPitch;
-      fan.torsoPivot.rotation.y = torsoYaw;
-      fan.torsoPivot.rotation.z = stumbleRoll;
+      if (!poseSolvedByIK) {
+        fan.torsoPivot.rotation.set(torsoPitch, torsoYaw, stumbleRoll);
+      }
       fan.root.position.set(x, y, z);
       fan.root.rotation.y = rotY;
       if (y > 0.32) airborneCount++;

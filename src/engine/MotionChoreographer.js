@@ -881,49 +881,54 @@ export class MotionChoreographer {
       dampSpeed = 30;
       avDampSpeed = 30;
     } else if (act === 'uo_spin') {
-      // ==================== 【🌀 UO 大闪转圈 / UO グルグル (按住 T 持续高速转圈!)】 ====================
-      // 还原 MygoLivePractice：双上臂前上抬 55° 举至头脸前方，肘微外展，前臂与手腕高速 360° 狂甩橙黄大闪光环！
+      // ==================== 【🌀 UO 大闪面前交替滚转 / UO グルグル (按住 T 持续在胸脸正前方交替高速滚转!)】 ====================
+      // 真实地下偶像大闪转圈：双手收拢在胸前/脸前中线位置（不在身体两侧！），左右手相差 180° 在前后垂直平面做高速交替滚转，化棒交织成灼热橙光涡轮！
       controlsLegs = true;
-      const spinA = elapsed * 14.2;
+      const phaseL = elapsed * 16.2;
+      const phaseR = phaseL + Math.PI; // 精确 180° 交替滚转！
       const bounce = Math.abs(Math.sin(exactBeat * Math.PI));
+
       Object.assign(tl, {
-        x: -0.20 + Math.cos(spinA) * 0.15,
-        y: 0.06 + Math.sin(spinA) * 0.15,
-        z: -0.50 + Math.sin(spinA) * 0.06,
-        rx: 0.78 + Math.sin(spinA) * 0.35,
-        ry: 0.12,
-        rz: 0.18 + Math.cos(spinA) * 0.52,
-        wrx: -0.65 + Math.sin(spinA) * 0.95,
-        wrz: Math.cos(spinA) * 0.95,
+        x: -0.095 + Math.cos(phaseL) * 0.025,
+        y: -0.04 + Math.sin(phaseL) * 0.145,
+        z: -0.47 + Math.cos(phaseL) * 0.125,
+        rx: 0.38 + Math.sin(phaseL) * 0.62,
+        ry: 0.24,
+        rz: -0.68 + Math.cos(phaseL) * 0.24,
+        wrx: -0.32 + Math.cos(phaseL) * 0.88,
+        wrz: -0.22,
       });
       Object.assign(tr, {
-        x: 0.20 - Math.cos(spinA + 0.35) * 0.15,
-        y: 0.06 + Math.sin(spinA + 0.35) * 0.15,
-        z: -0.50 + Math.sin(spinA + 0.35) * 0.06,
-        rx: 0.78 + Math.sin(spinA + 0.35) * 0.35,
-        ry: -0.12,
-        rz: -0.18 - Math.cos(spinA + 0.35) * 0.52,
-        wrx: -0.65 + Math.sin(spinA + 0.35) * 0.95,
-        wrz: -Math.cos(spinA + 0.35) * 0.95,
+        x: 0.095 - Math.cos(phaseR) * 0.025,
+        y: -0.04 + Math.sin(phaseR) * 0.145,
+        z: -0.47 + Math.cos(phaseR) * 0.125,
+        rx: 0.38 + Math.sin(phaseR) * 0.62,
+        ry: -0.24,
+        rz: 0.68 - Math.cos(phaseR) * 0.24,
+        wrx: -0.32 + Math.cos(phaseR) * 0.88,
+        wrz: 0.22,
       });
-      Object.assign(tcam, { x: Math.cos(spinA) * 0.025, y: bounce * 0.05, pitch: 0.08, roll: Math.sin(spinA) * 0.025 });
+      Object.assign(tcam, { x: 0, y: bounce * 0.045, pitch: 0.04, roll: Math.sin(phaseL) * 0.018 });
+      // 第三人称化身：双上臂前伸并向胸前中线内收（lShZ > 0, rShZ < 0），前臂在胸脸正前方 180° 交替高速翻滚转圈！
       Object.assign(tav, {
-        torsoX: -0.08 + bounce * 0.06,
-        torsoY: Math.sin(spinA * 0.5) * 0.12,
-        lShX: 2.38 + Math.sin(spinA) * 0.34,
-        lShZ: -0.44 + Math.cos(spinA) * 0.32,
-        lElX: 0.72 + Math.cos(spinA) * 0.52,
-        rShX: 2.38 + Math.sin(spinA + 0.35) * 0.34,
-        rShZ: 0.44 - Math.cos(spinA + 0.35) * 0.32,
-        rElX: 0.72 + Math.cos(spinA + 0.35) * 0.52,
-        lHipX: 0.24 * bounce, lHipZ: -0.18, lKneeX: -0.42 * bounce,
-        rHipX: 0.24 * bounce, rHipZ: 0.18, rKneeX: -0.42 * bounce,
+        torsoX: -0.14 + bounce * 0.06,
+        torsoY: Math.sin(phaseL) * 0.08,
+        lShX: 1.58 + Math.sin(phaseL) * 0.50,
+        lShY: 0.18,
+        lShZ: 0.28,
+        lElX: 1.08 + Math.cos(phaseL) * 0.58,
+        rShX: 1.58 + Math.sin(phaseR) * 0.50,
+        rShY: -0.18,
+        rShZ: -0.28,
+        rElX: 1.08 + Math.cos(phaseR) * 0.58,
+        lHipX: 0.26 * bounce, lHipZ: -0.16, lKneeX: -0.46 * bounce,
+        rHipX: 0.26 * bounce, rHipZ: 0.16, rKneeX: -0.46 * bounce,
         bodyDrop: -0.05 * bounce,
       });
       trailActive = true;
       trailIntensity = 1.95;
-      dampSpeed = 36;
-      avDampSpeed = 34;
+      dampSpeed = 40;
+      avDampSpeed = 38;
     } else if (act === 'uo') {
       // ==================== 【UO 折大闪】：0~0.42s 胸前掰折咔嚓 -> 爆闪冲天双臂狂挥！ ====================
       controlsLegs = true;

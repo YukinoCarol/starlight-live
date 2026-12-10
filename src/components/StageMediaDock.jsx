@@ -1,21 +1,22 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, ExternalLink, Headphones, Maximize2, Minimize2, Music, Tv } from 'lucide-react';
+import { ChevronDown, ChevronUp, ExternalLink, Headphones, Maximize2, Minimize2, MousePointerClick, Music, Tv, UserCheck } from 'lucide-react';
 import { buildBiliEmbedUrl, buildNeteaseEmbedUrl } from '../utils/mediaLinkParser';
 
 /**
- * 官方真原唱 / B站MV 悬浮播放坞（支持一键在「📌 左上得分卡下方」与「📺 3D 舞台大屏」之间切换！）
- * - 支持 Bilibili 官方 HTML5 播放器 & 网易云音乐官方外链播放器（手机/电脑全端零后端可用）
- * - 点「📺 舞台大屏」直接贴合投射到 3D 舞台 LED 主屏幕区域；点「📌 收回浮窗」切回左上角不挡视野！
- * - 点「仅听」收起视频画面并保持 iframe 常驻挂载，真原声绝不中断！
+ * 官方真原唱 / B站MV 播放控制坞：
+ * - 左上浮窗模式：紧贴左上得分卡下方，随时看 MV 或点「仅听」收起仅听原声
+ * - 3D 舞台大屏模式（投大屏）：由 App.jsx 的 60fps CSS3D + WebGL 深度镂空层精准贴合在 3D 舞台 LED 主屏内部（零抖动、真透视、3D 偶像立于视频前方），此处切换为极简控制胶囊！
  */
 export default function StageMediaDock({
-  activeSource, // { kind: 'embed-bili' | 'embed-netease' | 'bg-sync', title, bvid, aid, page, neteaseId, sourceUrl, bpm, hasBili, hasNetease }
-  audioSourcePref,
+  activeSource,
   onSwitchAudioSource,
   onTapBpm,
   dockOnStage = false,
   onToggleDockOnStage,
-  stageScreenRect = null,
+  stageScreenInteract = false,
+  onToggleStageScreenInteract,
+  showStageIdols = true,
+  onToggleStageIdols,
   compactMobile = false,
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -25,6 +26,61 @@ export default function StageMediaDock({
   const isBili = activeSource.kind === 'embed-bili' && (activeSource.bvid || activeSource.aid);
   const isNetease = activeSource.kind === 'embed-netease' && activeSource.neteaseId;
   const isBgSync = activeSource.kind === 'bg-sync';
+
+  // 当「📺 投大屏」开启时，真实 B站 iframe 已 60fps 精确嵌合在 3D 舞台 LED 屏幕上；左上只保留紧凑控制条，绝不再出现挡视野浮窗！
+  if (dockOnStage && isBili) {
+    return (
+      <div
+        className="stage-media-dock kind-bili stage-projected-pill"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div className="stage-media-dock-head">
+          <div className="stage-media-dock-title" title={activeSource.title}>
+            <Tv size={11} color="#4ade80" />
+            <span>3D舞台大屏中 · {activeSource.title}</span>
+          </div>
+          <div className="stage-media-dock-actions">
+            <button
+              className={`dock-mini-btn ${stageScreenInteract ? 'active' : ''}`}
+              onClick={() => onToggleStageScreenInteract?.()}
+              title={stageScreenInteract ? '锁回 3D 视角拖拽' : '解锁点击舞台 LED 大屏里的 ▶/音量'}
+            >
+              <MousePointerClick size={10} />
+              <span>{stageScreenInteract ? '锁回视角' : '点大屏'}</span>
+            </button>
+            <button
+              className="dock-mini-btn active"
+              onClick={() => onToggleDockOnStage?.()}
+              title="收回左上角浮窗"
+            >
+              <Minimize2 size={10} />
+              <span>回左上</span>
+            </button>
+            <button
+              className={`dock-mini-btn ${showStageIdols ? '' : 'active'}`}
+              onClick={() => onToggleStageIdols?.()}
+              title={showStageIdols ? '隐藏前景 3D 偶像（纯享大屏 MV）' : '显示前景 3D 偶像'}
+            >
+              <UserCheck size={10} />
+              <span>{showStageIdols ? '纯享' : '3D人'}</span>
+            </button>
+            <button
+              className="dock-mini-btn"
+              onClick={() => onSwitchAudioSource?.('synth')}
+              title="切回离线合成伴奏"
+            >
+              合成
+            </button>
+          </div>
+        </div>
+        <div className="stage-media-dock-tip">
+          {stageScreenInteract
+            ? '🖱 现可直接点击舞台大屏上的 ▶ 播放/调音量，点完再点「锁回视角」'
+            : '✨ 已精确贴合 3D 舞台 LED 屏 · 3D 偶像立于视频前方 · 点「点大屏」可操控播放器'}
+        </div>
+      </div>
+    );
+  }
 
   const iframeSrc = isBili
     ? buildBiliEmbedUrl({
@@ -37,74 +93,31 @@ export default function StageMediaDock({
     ? buildNeteaseEmbedUrl(activeSource.neteaseId, true)
     : '';
 
-  // 当「📺 舞台大屏」模式激活且未折叠时，自动贴合 3D 舞台大屏实时投影矩形（若机位偏转出屏则优雅居中置顶兜底）
-  const onStageActive = Boolean(dockOnStage && isBili && !collapsed);
-  const hasValidRect = Boolean(stageScreenRect?.visible && stageScreenRect.width >= 160 && stageScreenRect.height >= 90);
-  const fallbackW = compactMobile ? Math.min(340, (typeof window !== 'undefined' ? window.innerWidth : 390) - 24) : 520;
-  const fallbackH = Math.round((fallbackW * 9) / 16);
-
-  const stageStyle = onStageActive
-    ? hasValidRect
-      ? {
-          position: 'fixed',
-          left: stageScreenRect.left,
-          top: stageScreenRect.top,
-          width: stageScreenRect.width,
-          zIndex: 18,
-          maxWidth: 'none',
-        }
-      : {
-          position: 'fixed',
-          left: '50%',
-          top: compactMobile ? 54 : 58,
-          transform: 'translateX(-50%)',
-          width: fallbackW,
-          zIndex: 18,
-          maxWidth: 'calc(100vw - 16px)',
-        }
-    : undefined;
-
-  const frameW = onStageActive
-    ? Math.max(160, (hasValidRect ? stageScreenRect.width : fallbackW) - 12)
-    : isBili
-    ? compactMobile
-      ? 210
-      : 272
-    : compactMobile
-    ? 242
-    : 296;
-
-  const frameH = onStageActive
-    ? Math.max(96, (hasValidRect ? stageScreenRect.height : fallbackH) - 28)
-    : isBili
-    ? compactMobile
-      ? 118
-      : 153
-    : 86;
+  const frameW = isBili ? (compactMobile ? 210 : 272) : compactMobile ? 242 : 296;
+  const frameH = isBili ? (compactMobile ? 118 : 153) : 86;
 
   return (
     <div
-      className={`stage-media-dock ${collapsed ? 'is-collapsed' : ''} ${onStageActive ? 'on-stage-screen' : ''} ${isBili ? 'kind-bili' : isNetease ? 'kind-netease' : 'kind-bg'}`}
-      style={stageStyle}
+      className={`stage-media-dock ${collapsed ? 'is-collapsed' : ''} ${isBili ? 'kind-bili' : isNetease ? 'kind-netease' : 'kind-bg'}`}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {/* 顶部极简控制条：一键投到舞台大屏 / 收回左上浮窗 / 仅听原声 / 切换音源 */}
+      {/* 顶部极简控制条：一键投 3D 舞台大屏 / 仅听原声 / 切换音源 */}
       <div className="stage-media-dock-head">
         <div className="stage-media-dock-title" title={activeSource.title}>
           {isBili ? <Tv size={11} color="#f472b6" /> : isNetease ? <Music size={11} color="#f87171" /> : <Headphones size={11} color="#38bdf8" />}
           <span>
-            {isBili ? (onStageActive ? '舞台大屏MV' : 'B站MV') : isNetease ? '网易云原唱' : '后台同步'} · {activeSource.title}
+            {isBili ? 'B站MV' : isNetease ? '网易云原唱' : '后台同步'} · {activeSource.title}
           </span>
         </div>
         <div className="stage-media-dock-actions">
           {isBili && !collapsed && (
             <button
-              className={`dock-mini-btn ${onStageActive ? 'active' : ''}`}
+              className="dock-mini-btn active"
               onClick={() => onToggleDockOnStage?.()}
-              title={onStageActive ? '收回左上角得分卡下方浮窗' : '一键投射到 3D 舞台大屏'}
+              title="精准嵌合投射到 3D 舞台 LED 主大屏（3D 偶像立体立于前方，零抖动！）"
             >
-              {onStageActive ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
-              <span>{onStageActive ? '回左上' : '投大屏'}</span>
+              <Maximize2 size={10} />
+              <span>投大屏</span>
             </button>
           )}
           {activeSource.hasBili && activeSource.hasNetease && (
@@ -158,7 +171,6 @@ export default function StageMediaDock({
           )}
         </div>
       ) : (
-        /* iframe 始终保持挂载，收起时仅压缩尺寸而不卸载，保证切「仅听原声」或切舞台大屏时音频绝不中断！ */
         <div
           className="stage-media-frame-wrap"
           style={
@@ -182,17 +194,17 @@ export default function StageMediaDock({
               width: '100%',
               height: '100%',
               border: 0,
-              borderRadius: onStageActive ? 6 : 8,
+              borderRadius: 8,
               background: '#090b18',
             }}
           />
         </div>
       )}
 
-      {!collapsed && !isBgSync && !onStageActive && (
+      {!collapsed && !isBgSync && (
         <div className="stage-media-dock-tip">
           {isBili
-            ? '点「投大屏」一键上舞台巨幕 · 点「仅听」收起仅听原声'
+            ? '点「投大屏」精准贴合 3D 舞台 LED 巨幕 · 点「仅听」收起仅听原声'
             : '点左侧 ▶ 播放网易云真原唱 · 3D 灯光与打Call音效同步'}
         </div>
       )}

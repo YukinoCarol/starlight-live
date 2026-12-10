@@ -19,6 +19,8 @@ import { TokutenkaiModal, GalleryModal, HistoryModal, GuideModal } from './compo
 
 export default function App() {
   const viewportRef = useRef(null);
+  const embedCameraRef = useRef(null);
+  const embedPlaneRef = useRef(null);
   const engineRef = useRef(null);
   const localMediaElRef = useRef(null);
   const captureVideoElRef = useRef(null);
@@ -76,7 +78,7 @@ export default function App() {
   const [dualPenlight, setDualPenlight] = useState(false);
   const [uoSpinActive, setUoSpinActive] = useState(false);
   const [dockOnStage, setDockOnStage] = useState(false);
-  const [stageScreenRect, setStageScreenRect] = useState(null);
+  const [stageScreenInteract, setStageScreenInteract] = useState(false);
   const [sustainedMotion, setSustainedMotion] = useState(null); // 01王道应援与落ちサビ保持态（点击保持、再点取消！）
   const sustainedMotionRef = useRef(sustainedMotion);
   sustainedMotionRef.current = sustainedMotion;
@@ -341,6 +343,13 @@ export default function App() {
     [phase, currentSong, audioSourcePref, resolveStageDockSource]
   );
 
+  const isBiliStageEmbed = Boolean(
+    phase === 'live' &&
+      dockOnStage &&
+      stageDockSource?.kind === 'embed-bili' &&
+      (stageDockSource.bvid || stageDockSource.aid)
+  );
+
   const showToast = useCallback((msg) => {
     setToast(msg);
     window.clearTimeout(window.__toastTimer);
@@ -435,6 +444,23 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setIdolsVisible(showStageIdols);
   }, [showStageIdols]);
+
+  useEffect(() => {
+    engineRef.current?.setCurrentBpm(currentSong?.bpm || config.localBpm || 175);
+  }, [currentSong?.bpm, config.localBpm]);
+
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    if (isBiliStageEmbed) {
+      eng.bindStageEmbedElements(embedCameraRef.current, embedPlaneRef.current);
+      eng.setStageEmbedActive(true);
+    } else {
+      eng.setStageEmbedActive(false);
+      eng.bindStageEmbedElements(null, null);
+      setStageScreenInteract(false);
+    }
+  }, [isBiliStageEmbed]);
 
   // 同步特效强度与荧光棒色/双棒模式
   useEffect(() => {
@@ -951,8 +977,6 @@ export default function App() {
           secTotalCount: cStats.secTotalCount || 0,
           npcEjectedCount: cStats.npcEjectedCount || 0,
         }));
-        const sRect = engineRef.current?.getStageScreenViewportRect?.();
-        if (sRect) setStageScreenRect(sRect);
         const mUi = engineRef.current?.getMasaiUiState();
         if (mUi) setMasaiUi({ ...mUi });
         const st = audioEngine.getAudioState();
@@ -1820,10 +1844,33 @@ export default function App() {
           />
         ))}
 
-      {/* 全屏常驻 3D 舞台画布（支持鼠标/多指触控独立拖拽转头环顾！） */}
+      {/* 3D 舞台 LED 主屏精确嵌合层（纯 2D 60fps 定位在透明 WebGL 画布之下，WebGL 像素级深度镂空精准裁出 3D 屏幕梯形并让 3D 偶像/人群立于视频前方！） */}
+      {isBiliStageEmbed && (
+        <div className={`stage-embed-backdrop ${stageScreenInteract ? 'is-interactive' : ''}`}>
+          <div ref={embedPlaneRef} className="stage-embed-plane">
+            <iframe
+              key={`stage-bili-${stageDockSource.bvid || stageDockSource.aid}-${stageDockSource.page || 1}`}
+              src={buildBiliEmbedUrl({
+                bvid: stageDockSource.bvid,
+                aid: stageDockSource.aid,
+                page: stageDockSource.page || 1,
+                autoplay: true,
+              })}
+              frameBorder="0"
+              allow="autoplay; encrypted-media; fullscreen"
+              allowFullScreen
+              referrerPolicy="no-referrer-when-downgrade"
+              title={stageDockSource.title || '3D 舞台大屏 B站官方 MV'}
+              style={{ display: 'block', width: '100%', height: '100%', border: 0, background: '#05060f' }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 全屏常驻 3D 舞台画布（支持鼠标/多指触控独立拖拽转头环顾！当开启「操作大屏」时透传点击给舞台 LED 内的 B站播放器） */}
       <div
         ref={viewportRef}
-        className="stage-viewport"
+        className={`stage-viewport ${isBiliStageEmbed && stageScreenInteract ? 'embed-interact' : ''}`}
         onPointerDown={(e) => {
           if (phase !== 'live' && phase !== 'se') return;
           if (pointerLookRef.current.active) return;
@@ -1970,8 +2017,26 @@ export default function App() {
           onSwitchAudioSource={handleSwitchAudioSource}
           onLiveTapBpm={handleLiveTapBpm}
           dockOnStage={dockOnStage}
-          onToggleDockOnStage={() => setDockOnStage((v) => !v)}
-          stageScreenRect={stageScreenRect}
+          onToggleDockOnStage={() => {
+            setDockOnStage((v) => {
+              const next = !v;
+              if (!next) setStageScreenInteract(false);
+              showToast(
+                next
+                  ? '📺 已精准嵌合至 3D 舞台 LED 主大屏！3D 偶像立体立于视频前方，点「操作大屏」可直接点播！'
+                  : '📌 已收回左上角浮窗播放！'
+              );
+              return next;
+            });
+          }}
+          stageScreenInteract={stageScreenInteract}
+          onToggleStageScreenInteract={() => {
+            setStageScreenInteract((v) => {
+              const next = !v;
+              showToast(next ? '🖱 已解锁舞台大屏点击（直接点大屏上的 ▶/音量），点完再点「锁回视角」' : '🔒 已恢复 3D 现场自由转头操控！');
+              return next;
+            });
+          }}
           uoSpinActive={uoSpinActive}
           onUoSpin={handleUoSpin}
           onAddCirclePeople={handleAddCirclePeople}

@@ -38,16 +38,43 @@ textarea {
   font-family: inherit;
 }
 
-/* 3D 视口容器 */
-.stage-viewport {
+/* 3D 舞台 LED 主屏精确嵌合层（位于透明 WebGL 之下，纯 2D 60fps 定位规避 Chromium 跨域 video 硬件合成脱位，WebGL 深度镂空负责 3D 透视裁剪与偶像前景遮挡！） */
+.stage-embed-backdrop {
   position: fixed;
   inset: 0;
   width: 100vw;
   height: 100vh;
   height: 100dvh;
   z-index: 1;
+  overflow: hidden;
+  background: #070712;
+  pointer-events: none;
+}
+.stage-embed-backdrop.is-interactive {
+  pointer-events: auto;
+}
+.stage-embed-plane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: #05060f;
+  overflow: hidden;
+}
+
+/* 3D 视口容器（位于 CSS3D 舞台视频层之上，主 LED 屏幕像素级镂空让 3D 偶像立体立于视频前方！） */
+.stage-viewport {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 2;
   touch-action: none;
   cursor: grab;
+}
+.stage-viewport.embed-interact {
+  pointer-events: none;
+  cursor: default;
 }
 .stage-viewport:active {
   cursor: grabbing;
@@ -1143,12 +1170,9 @@ textarea {
 .stage-media-dock.kind-bg {
   border-color: rgba(56, 189, 248, 0.58);
 }
-.stage-media-dock.on-stage-screen {
-  padding: 4px 6px 6px;
-  border-radius: 10px;
-  background: rgba(6, 7, 16, 0.94);
-  border: 2px solid rgba(236, 72, 153, 0.78);
-  box-shadow: 0 0 36px rgba(236, 72, 153, 0.42), 0 12px 40px rgba(0, 0, 0, 0.75);
+.stage-media-dock.stage-projected-pill {
+  border-color: rgba(74, 222, 128, 0.62);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), 0 0 18px rgba(74, 222, 128, 0.16);
 }
 .masai-chip.uo-on {
   background: linear-gradient(135deg, rgba(255, 123, 0, 0.92), rgba(250, 204, 21, 0.88)) !important;
