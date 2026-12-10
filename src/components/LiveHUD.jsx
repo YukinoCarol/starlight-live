@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { MOTION_CATEGORIES, PENLIGHT_COLORS, SHORTCUT_OPTIONS, CAMERA_MOTIONS } from '../data/liveData';
 import { HARDCORE_MOVES } from '../engine/HardcoreMoshChoreographer';
+import { supportsTabCapture } from '../utils/mediaLinkParser';
+import StageMediaDock from './StageMediaDock';
 
 function formatTime(sec) {
   const s = Math.max(0, Math.floor(sec));
@@ -49,6 +51,10 @@ export default function LiveHUD({
   onMasaiCommand,
   onCycleOshi,
   hasStageVideo,
+  stageDockSource,
+  audioSourcePref,
+  onSwitchAudioSource,
+  onLiveTapBpm,
   videoPaused,
   onToggleStageVideoPlay,
   showStageIdols,
@@ -765,6 +771,26 @@ export default function LiveHUD({
                     ⚡ {crowdEventLabel}
                   </div>
                 )}
+
+                {/* 官方真原唱 / B站MV 悬浮小屏坞（手机/电脑全端通用，不遮挡 3D 偶像，可一键收起仅听原声！） */}
+                {stageDockSource ? (
+                  <StageMediaDock
+                    activeSource={stageDockSource}
+                    audioSourcePref={audioSourcePref}
+                    onSwitchAudioSource={onSwitchAudioSource}
+                    onTapBpm={onLiveTapBpm}
+                    compactMobile={typeof window !== 'undefined' && window.innerWidth <= 768}
+                  />
+                ) : (currentSong?.bvid || currentSong?.neteaseId) && !tabCaptureActive ? (
+                  <button
+                    className="hud-chip-btn"
+                    style={{ width: 'fit-content', borderColor: '#f472b6', color: '#fbcfe8', fontSize: 10.5 }}
+                    onClick={() => onSwitchAudioSource?.('official')}
+                    title="切回官方 B站MV / 网易云真原唱播放"
+                  >
+                    🎵 切回真原唱/MV
+                  </button>
+                ) : null}
               </div>
 
               {/* 右上角：音量/音频恢复、7机位切换、摄可、回正、单双棒、沉浸、菜单 & 快速站位 */}
@@ -788,14 +814,16 @@ export default function LiveHUD({
                     {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
                     <span className="desktop-only-label">{muted ? '静音' : '音量'}</span>
                   </button>
-                  <button
-                    className={`hud-chip-btn desktop-only-chip ${tabCaptureActive ? 'active' : ''}`}
-                    style={{ borderColor: tabCaptureActive ? '#4ade80' : '#38bdf8' }}
-                    onClick={tabCaptureActive ? onStopTabCapture : onStartTabCapture}
-                    title="直接捕获正在播放 B站/微博/抖音 的浏览器标签页贴到 3D 舞台大屏（100%零风控零黑屏！）"
-                  >
-                    📺 {tabCaptureActive ? '停止大屏捕获' : '捕获标签页投屏'}
-                  </button>
+                  {supportsTabCapture() && (
+                    <button
+                      className={`hud-chip-btn desktop-only-chip ${tabCaptureActive ? 'active' : ''}`}
+                      style={{ borderColor: tabCaptureActive ? '#4ade80' : '#38bdf8' }}
+                      onClick={tabCaptureActive ? onStopTabCapture : onStartTabCapture}
+                      title="直接捕获正在播放 B站/微博/抖音 的浏览器标签页贴到 3D 舞台大屏（100%零风控零黑屏！）"
+                    >
+                      📺 {tabCaptureActive ? '停止大屏捕获' : '捕获标签页投屏'}
+                    </button>
+                  )}
                   {hasStageVideo && !tabCaptureActive && (
                     <button
                       className={`hud-chip-btn ${!videoPaused ? 'active' : ''}`}

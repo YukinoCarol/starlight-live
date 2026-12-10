@@ -351,6 +351,18 @@ export class AudioSynthEngine {
     }
   }
 
+  // 静音节拍时钟驱动（用于 B站官方MV / 网易云原唱外链 / 手机后台听歌：关闭合成旋律，保留全套 3D 灯光律动 + 节拍判定 + 打Call/马赛/CO2音效！）
+  startSilentBeatClock(bpm = 180) {
+    this.stopAll();
+    this.unlock();
+    this.usingLocalMedia = false;
+    this.isPreview = false;
+    this.bpm = bpm || 180;
+    this.isPlaying = true;
+    this.wallStartMs = performance.now();
+    this.startTime = this.ctx ? this.ctx.currentTime : 0;
+  }
+
   stopAll() {
     this.isPlaying = false;
     this.isPreview = false;

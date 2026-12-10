@@ -5,6 +5,13 @@ import { HARDCORE_MOVES, HARDCORE_MOVE_IDS } from './engine/HardcoreMoshChoreogr
 import { LiveStageEngine, CAMERA_MODES } from './engine/LiveStageEngine';
 import { audioEngine } from './engine/AudioSynthEngine';
 import { storage } from './utils/storage';
+import {
+  parseExternalMediaClientSide,
+  matchBuiltinOfficialSong,
+  supportsTabCapture,
+  buildBiliEmbedUrl,
+  buildNeteaseEmbedUrl,
+} from './utils/mediaLinkParser';
 import LobbyModal from './components/LobbyModal';
 import EntryModal from './components/EntryModal';
 import LiveHUD from './components/LiveHUD';
@@ -30,7 +37,7 @@ export default function App() {
     oshiId: 'lps-1',
     customOshiName: '',
     penlightColor: '#f43f5e',
-    setlist: ['song-lps-1', 'song-ult-1'],
+    setlist: ['song-lps-5', 'song-ult-1', 'song-sh-2'],
     seId: 'se-royal',
     allowPhoto: true,
     unrestricted: true,
@@ -42,9 +49,13 @@ export default function App() {
     localBpm: 165,
   });
 
-  // 本地导入的 MP3/MP4 媒体 + 外部链接视频 (Bilibili 原生 MP4 / 直链 MP4 / 微博捕获) + 实时标签页捕获直投
+  // 本地导入的 MP3/MP4 媒体 + 外部链接视频 (Bilibili 官方直嵌/原生 MP4 / 网易云官方外链 / QQ后台同步 / 微博捕获) + 实时标签页捕获直投
   const [localMedia, setLocalMedia] = useState(null);
   const [externalVideo, setExternalVideo] = useState(null);
+  const [audioSourcePref, setAudioSourcePref] = useState('official'); // 'official' | 'bili' | 'netease' | 'synth' | 'bg-sync'
+  const audioSourcePrefRef = useRef(audioSourcePref);
+  audioSourcePrefRef.current = audioSourcePref;
+  const tapBpmTimesRef = useRef([]);
   const [savedExternalVideos, setSavedExternalVideos] = useState(() => storage.getExternalVideos());
   const [customIdolGroups, setCustomIdolGroups] = useState(() => storage.getCustomIdolGroups());
   const [recognizedGroupInfo, setRecognizedGroupInfo] = useState(null);
@@ -167,9 +178,13 @@ export default function App() {
         {
           id: externalVideo.id || 'external-video',
           title: externalVideo.title,
-          bpm: config.localBpm,
+          bpm: externalVideo.bpm || config.localBpm,
           duration: externalVideo.duration || 210,
-          callCues: ['中国地偶现场大屏同步中！', '跟着视频原声打Call/マサイ！', '若风控或黑屏可点右上角「捕获标签页投屏」'],
+          bvid: externalVideo.bvid || '',
+          aid: externalVideo.aid || '',
+          page: externalVideo.page || 1,
+          neteaseId: externalVideo.neteaseId || '',
+          callCues: ['中国地偶现场原声同步中！', '跟着官方原声打Call/マサイ！', '点击左上角悬浮窗可随时收起仅听原声'],
         },
       ];
     }
@@ -188,6 +203,140 @@ export default function App() {
   }, [tabCaptureActive, externalVideo, localMedia, config.localBpm, config.setlist]);
 
   const currentSong = activeSetlistSongs[songIndex] || activeSetlistSongs[0];
+
+  // 计算当前 Live 应使用的悬浮官方播放器（B站 MV / 网易云官方原唱 / 手机后台同步），不遮挡 3D 舞台偶像！
+  const resolveStageDockSource = useCallback(
+    (song, prefOverride = null) => {
+      if (tabCaptureActive || localMedia) return null;
+      const pref = prefOverride ?? audioSourcePrefRef.current;
+
+      if (externalVideo) {
+        if (pref === 'synth') return null;
+        if (externalVideo.mode === 'video' || externalVideo.mode === 'audio') return null;
+        if (pref === 'bili' && (externalVideo.bvid || externalVideo.aid)) {
+          return {
+            kind: 'embed-bili',
+            title: externalVideo.title,
+            bvid: externalVideo.bvid,
+            aid: externalVideo.aid,
+            page: externalVideo.page || 1,
+            sourceUrl: externalVideo.sourceUrl,
+            bpm: externalVideo.bpm || configRef.current.localBpm,
+            hasBili: true,
+            hasNetease: Boolean(externalVideo.neteaseId),
+          };
+        }
+        if (pref === 'netease' && externalVideo.neteaseId) {
+          return {
+            kind: 'embed-netease',
+            title: externalVideo.title,
+            neteaseId: externalVideo.neteaseId,
+            sourceUrl: externalVideo.sourceUrl,
+            bpm: externalVideo.bpm || configRef.current.localBpm,
+            hasBili: Boolean(externalVideo.bvid || externalVideo.aid),
+            hasNetease: true,
+          };
+        }
+        if (externalVideo.mode === 'embed-bili' && (externalVideo.bvid || externalVideo.aid)) {
+          return {
+            kind: 'embed-bili',
+            title: externalVideo.title,
+            bvid: externalVideo.bvid,
+            aid: externalVideo.aid,
+            page: externalVideo.page || 1,
+            sourceUrl: externalVideo.sourceUrl,
+            bpm: externalVideo.bpm || configRef.current.localBpm,
+            hasBili: true,
+            hasNetease: Boolean(externalVideo.neteaseId),
+          };
+        }
+        if (externalVideo.mode === 'embed-netease' && externalVideo.neteaseId) {
+          return {
+            kind: 'embed-netease',
+            title: externalVideo.title,
+            neteaseId: externalVideo.neteaseId,
+            sourceUrl: externalVideo.sourceUrl,
+            bpm: externalVideo.bpm || configRef.current.localBpm,
+            hasBili: Boolean(externalVideo.bvid || externalVideo.aid),
+            hasNetease: true,
+          };
+        }
+        if (externalVideo.mode === 'bg-sync' || externalVideo.mode === 'b23-pending' || pref === 'bg-sync') {
+          return {
+            kind: 'bg-sync',
+            title: externalVideo.title,
+            sourceUrl: externalVideo.sourceUrl,
+            bpm: externalVideo.bpm || configRef.current.localBpm,
+          };
+        }
+        return null;
+      }
+
+      if (!song) return null;
+      if (pref === 'synth') return null;
+      if (pref === 'bg-sync') {
+        return { kind: 'bg-sync', title: song.title, bpm: song.bpm || 180 };
+      }
+
+      const hasBili = Boolean(song.bvid);
+      const hasNetease = Boolean(song.neteaseId);
+      if (pref === 'bili' && hasBili) {
+        return {
+          kind: 'embed-bili',
+          title: song.title,
+          bvid: song.bvid,
+          page: song.page || 1,
+          sourceUrl: `https://www.bilibili.com/video/${song.bvid}`,
+          bpm: song.bpm || 180,
+          hasBili,
+          hasNetease,
+        };
+      }
+      if (pref === 'netease' && hasNetease) {
+        return {
+          kind: 'embed-netease',
+          title: song.title,
+          neteaseId: song.neteaseId,
+          sourceUrl: `https://music.163.com/#/song?id=${song.neteaseId}`,
+          bpm: song.bpm || 180,
+          hasBili,
+          hasNetease,
+        };
+      }
+      if (pref === 'official') {
+        if (hasBili) {
+          return {
+            kind: 'embed-bili',
+            title: song.title,
+            bvid: song.bvid,
+            page: song.page || 1,
+            sourceUrl: `https://www.bilibili.com/video/${song.bvid}`,
+            bpm: song.bpm || 180,
+            hasBili,
+            hasNetease,
+          };
+        }
+        if (hasNetease) {
+          return {
+            kind: 'embed-netease',
+            title: song.title,
+            neteaseId: song.neteaseId,
+            sourceUrl: `https://music.163.com/#/song?id=${song.neteaseId}`,
+            bpm: song.bpm || 180,
+            hasBili,
+            hasNetease,
+          };
+        }
+      }
+      return null;
+    },
+    [tabCaptureActive, localMedia, externalVideo]
+  );
+
+  const stageDockSource = useMemo(
+    () => (phase === 'live' ? resolveStageDockSource(currentSong, audioSourcePref) : null),
+    [phase, currentSong, audioSourcePref, resolveStageDockSource]
+  );
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -618,9 +767,9 @@ export default function App() {
         engineRef.current?.setLocalVideoElement(captureVideoElRef.current);
         audioEngine.startStreamAnalyser(captureStreamRef.current, configRef.current.localBpm);
         setVideoPaused(false);
-      } else if (externalVideo && externalVideo.mode === 'video' && localMediaElRef.current) {
-        engineRef.current?.setLocalVideoElement(localMediaElRef.current);
-        audioEngine.startLocalMedia(localMediaElRef.current, configRef.current.localBpm);
+      } else if (externalVideo && (externalVideo.mode === 'video' || externalVideo.mode === 'audio') && localMediaElRef.current) {
+        engineRef.current?.setLocalVideoElement(externalVideo.mode === 'video' ? localMediaElRef.current : null);
+        audioEngine.startLocalMedia(localMediaElRef.current, externalVideo.bpm || configRef.current.localBpm);
         setVideoPaused(false);
       } else if (localMedia && localMediaElRef.current) {
         const el = localMediaElRef.current;
@@ -633,7 +782,13 @@ export default function App() {
         setVideoPaused(false);
       } else {
         engineRef.current?.setLocalVideoElement(null);
-        audioEngine.startSynthSong(song);
+        const dock = resolveStageDockSource(song);
+        if (dock) {
+          // 启用官方 B站MV / 网易云原唱 / 后台同步时，使用静音节拍时钟驱动灯光与全套打Call音效，不叠加合成旋律！
+          audioEngine.startSilentBeatClock(song.bpm || configRef.current.localBpm);
+        } else {
+          audioEngine.startSynthSong(song);
+        }
         setVideoPaused(false);
       }
 
@@ -652,8 +807,50 @@ export default function App() {
         section: getSongSection(0, song.duration || 110),
       }));
     },
-    [activeSetlistSongs, localMedia, externalVideo, tabCaptureActive, selectedGroup.name, selectedVenue.accent]
+    [activeSetlistSongs, localMedia, externalVideo, tabCaptureActive, selectedGroup.name, selectedVenue.accent, resolveStageDockSource]
   );
+
+  // 场内一键切换音源（B站MV / 网易云原唱 / 离线合成伴奏 / 后台同步）立即生效！
+  const handleSwitchAudioSource = useCallback(
+    (nextPref) => {
+      setAudioSourcePref(nextPref);
+      audioSourcePrefRef.current = nextPref;
+      if (phaseRef.current !== 'live' || tabCaptureActive || localMedia) return;
+      const dock = resolveStageDockSource(currentSong, nextPref);
+      if (dock) {
+        audioEngine.startSilentBeatClock(currentSong.bpm || configRef.current.localBpm);
+        showToast(
+          dock.kind === 'embed-bili'
+            ? '📺 已切换至 B站官方 MV 原声（点播放器 ▶ 开播）'
+            : dock.kind === 'embed-netease'
+            ? '🎵 已切换至网易云官方原唱（点播放器 ▶ 开播）'
+            : '🎧 已切换至后台听歌静音节拍同步模式！'
+        );
+      } else {
+        audioEngine.startSynthSong(currentSong);
+        showToast('🎹 已切换至离线合成伴奏模式！');
+      }
+    },
+    [currentSong, tabCaptureActive, localMedia, resolveStageDockSource, showToast]
+  );
+
+  // 场内快速点拍对齐 BPM（配合后台听歌同步模式）
+  const handleLiveTapBpm = useCallback(() => {
+    const now = performance.now();
+    const recent = [...tapBpmTimesRef.current, now].filter((t) => now - t < 4000).slice(-6);
+    tapBpmTimesRef.current = recent;
+    if (recent.length >= 2) {
+      const diffs = [];
+      for (let i = 1; i < recent.length; i++) diffs.push(recent[i] - recent[i - 1]);
+      const avgMs = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+      const bpm = Math.round(Math.max(80, Math.min(220, 60000 / avgMs)));
+      setConfig((prev) => ({ ...prev, localBpm: bpm }));
+      audioEngine.bpm = bpm;
+      showToast(`🥁 节拍已对齐：${bpm} BPM`);
+    } else {
+      showToast('🥁 跟着鼓点连续轻点 2~4 下即可精准对齐 BPM！');
+    }
+  }, [showToast]);
 
   // 终演结算（客电点灯 + 写入演出历史 + 后台预抓拍本命特写）
   const finishConcert = useCallback(() => {
@@ -1299,66 +1496,76 @@ export default function App() {
     engineRef.current?.setLocalVideoElement(null);
   };
 
-  // 一键解析并导入外部视频链接（支持完整分享文案 / B站 BV / 微博 / 直链 MP4，永不因风控报错！）
+  // 一键解析并导入外部音视频链接（手机端 iOS/Android & GitHub Pages 静态部署 100% 通用！）
+  // 支持：B站 BV/av/b23.tv、网易云音乐单曲/手机分享链接、QQ音乐分享文案、微博视频、MP4/MP3 直链
   const handleImportExternalUrl = async (rawUrl) => {
     try {
+      const canTabCapture = supportsTabCapture();
+      const needsServerResolve = /b23\.tv|bilibili\.com|BV[0-9A-Za-z]{10}|weibo\.com|weibo\.cn/i.test(rawUrl);
       let data = null;
-      try {
-        const res = await fetch(`/api/resolve-video?url=${encodeURIComponent(rawUrl)}`);
-        if (res.ok) data = await res.json();
-      } catch {
-        // 静态模式客户端兜底
+
+      // 优先尝试本地 Vite 代理接口（仅本地开发态存在，可直出 B站 720P 原生 MP4 纹理或展开 b23.tv）
+      if (needsServerResolve) {
+        try {
+          const res = await fetch(`/api/resolve-video?url=${encodeURIComponent(rawUrl)}`);
+          if (res.ok) {
+            const ct = res.headers.get('content-type') || '';
+            if (ct.includes('application/json')) {
+              const parsed = await res.json();
+              if (parsed?.ok) data = parsed;
+            }
+          }
+        } catch {
+          // 静态部署（GitHub Pages）或移动端直接走纯客户端解析，零报错！
+        }
+      }
+
+      // 若本地代理仅回退到 tab-capture：优先按歌名匹配内置官方原唱，或升级为手机/电脑通用的官方直嵌播放器，绝不把手机端困在电脑捕获模式！
+      if (data && data.mode === 'tab-capture') {
+        const builtin = matchBuiltinOfficialSong(`${rawUrl} ${data.title || ''}`);
+        if (builtin) {
+          data = {
+            ...data,
+            platform: builtin.bvid ? 'bilibili' : 'netease',
+            mode: builtin.bvid ? 'embed-bili' : 'embed-netease',
+            bvid: builtin.bvid || '',
+            neteaseId: builtin.neteaseId || '',
+            page: 1,
+            bpm: builtin.bpm,
+            title: builtin.title,
+            duration: builtin.duration || 215,
+            embedUrl: builtin.bvid
+              ? buildBiliEmbedUrl({ bvid: builtin.bvid, autoplay: true })
+              : buildNeteaseEmbedUrl(builtin.neteaseId, true),
+            note: `已从分享文案自动命中官方原唱「${builtin.title}」，手机/电脑直接开播！`,
+          };
+        } else if (data.bvid) {
+          data = {
+            ...data,
+            mode: 'embed-bili',
+            embedUrl: buildBiliEmbedUrl({ bvid: data.bvid, page: data.page || 1, autoplay: true }),
+            note: '已启用 B站官方 HTML5 直嵌播放器（手机/电脑全端零风控有声播放！）',
+          };
+        } else if (!canTabCapture || /b23\.tv/i.test(rawUrl)) {
+          data = parseExternalMediaClientSide(rawUrl) || {
+            ...data,
+            mode: 'bg-sync',
+            note: '已为您识别团体并开启「🎧 后台听歌节拍同步模式」！（支持复制带 BV 号链接手机直连）',
+          };
+        }
       }
 
       if (!data || !data.ok) {
-        const extracted = rawUrl.match(/https?:\/\/[^\s"'<>]+/i)?.[0] || rawUrl;
-        const bvMatch = rawUrl.match(/BV[0-9A-Za-z]{10}/);
-        const fidMatch = rawUrl.match(/1034:\d+/);
-        if (bvMatch) {
-          const bvid = bvMatch[0];
-          const sourceUrl = `https://www.bilibili.com/video/${bvid}`;
-          data = {
-            ok: true,
-            platform: 'bilibili',
-            mode: 'tab-capture',
-            bvid,
-            title: `B站现场 · ${bvid}`,
-            author: 'Bilibili',
-            duration: 210,
-            embedUrl: sourceUrl,
-            sourceUrl,
-            note: '在线静态版无本地代理：请点「新窗口打开原视频」播放，再用「捕获标签页直投 3D 巨幕」即可原生无遮挡投屏！',
-          };
-        } else if (fidMatch || /weibo\.com|weibo\.cn/i.test(extracted)) {
-          const fid = fidMatch ? fidMatch[0] : '';
-          const clean = fid ? `https://weibo.com/tv/show/${fid}` : extracted;
-          data = {
-            ok: true,
-            platform: 'weibo',
-            mode: 'tab-capture',
-            fid,
-            title: '微博地偶现场视频',
-            author: '微博视频',
-            duration: 210,
-            embedUrl: clean,
-            sourceUrl: clean,
-            note: '微博网页端禁止跨站嵌入，请点「① 新窗口打开微博」后点「② 捕获标签页直投 3D 巨幕」即可原画无遮挡播放！',
-          };
-        } else if (/\.(mp4|webm|ogg)(\?|$)/i.test(extracted)) {
-          data = {
-            ok: true,
-            platform: 'direct',
-            mode: 'video',
-            title: '外部直链视频',
-            author: '直链',
-            duration: 210,
-            embedUrl: `/api/video-proxy?url=${encodeURIComponent(extracted)}`,
-            sourceUrl: extracted,
-          };
-        } else {
-          showToast('⚠ 请输入 B站 BV/分享链接、微博视频链接或 MP4 直链');
-          return false;
-        }
+        data = parseExternalMediaClientSide(rawUrl);
+      }
+
+      if (!data || !data.ok) {
+        showToast('⚠ 未识别到有效链接：请粘贴 B站 BV/b23.tv、网易云音乐、QQ音乐、微博或 MP4/MP3 链接');
+        return false;
+      }
+
+      if (data.bpm) {
+        setConfig((prev) => ({ ...prev, localBpm: data.bpm }));
       }
 
       const record = { ...data, id: `ext-${Date.now()}` };
@@ -1423,7 +1630,15 @@ export default function App() {
           tags: record.tags || [],
         });
         if (record.mode === 'tab-capture') {
-          showToast('💡 请点「新窗口打开原视频」播放后，点「捕获标签页直投 3D 巨幕」即可原画无遮挡播放！');
+          showToast('💡 电脑端请点「打开原视频」后点「捕获标签页直投 3D 巨幕」即可原画无遮挡播放！');
+        } else if (record.mode === 'embed-bili') {
+          showToast(`📺 已直连 B站官方播放器（手机/电脑通用）：${record.title}`);
+        } else if (record.mode === 'embed-netease') {
+          showToast(`🎵 已直连网易云官方原唱播放器（手机/电脑通用）：${record.title}`);
+        } else if (record.mode === 'b23-pending') {
+          showToast('📱 已识别 b23.tv 分享！点「打开原视频」复制地址栏 BV 号粘贴即可手机端秒播！');
+        } else if (record.mode === 'bg-sync') {
+          showToast(`🎧 已切换后台听歌同步模式：${record.title}`);
         } else {
           showToast(`📺 已直连原生 3D 巨幕视频：${record.title}`);
         }
@@ -1497,8 +1712,8 @@ export default function App() {
       <video ref={captureVideoElRef} playsInline muted style={{ display: 'none' }} />
 
       {/* 隐藏的本地/B站代理/直链音视频元素（原生 WebGL VideoTexture 贴在 3D 舞台大屏，3D 偶像立体站立在前方！） */}
-      {(localMedia || (externalVideo && externalVideo.mode === 'video')) &&
-        ((localMedia ? localMedia.isVideo : true) ? (
+      {(localMedia || (externalVideo && (externalVideo.mode === 'video' || externalVideo.mode === 'audio'))) &&
+        ((localMedia ? localMedia.isVideo : externalVideo.mode === 'video') ? (
           <video
             ref={localMediaElRef}
             src={localMedia ? localMedia.url : externalVideo.embedUrl}
@@ -1514,18 +1729,19 @@ export default function App() {
               }
             }}
             onError={() => {
-              showToast('⚠ 视频流载入失败，请点右上角「捕获标签页投屏」无风控直投真 3D 巨幕！');
+              showToast('⚠ 直链视频载入受限，可切官方直嵌或导入本地 MP4 文件！');
             }}
           />
         ) : (
           <audio
             ref={localMediaElRef}
-            src={localMedia.url}
+            src={localMedia ? localMedia.url : externalVideo.embedUrl}
             style={{ display: 'none' }}
             onLoadedMetadata={(e) => {
               const dur = e.currentTarget.duration;
               if (dur && Number.isFinite(dur)) {
-                setLocalMedia((prev) => (prev ? { ...prev, duration: Math.round(dur) } : prev));
+                if (localMedia) setLocalMedia((prev) => (prev ? { ...prev, duration: Math.round(dur) } : prev));
+                else setExternalVideo((prev) => (prev ? { ...prev, duration: Math.round(dur) } : prev));
               }
             }}
           />
@@ -1597,6 +1813,8 @@ export default function App() {
           onClearLocalMedia={handleClearLocalMedia}
           externalVideo={externalVideo}
           savedExternalVideos={savedExternalVideos}
+          audioSourcePref={audioSourcePref}
+          onChangeAudioSourcePref={setAudioSourcePref}
           allGroups={allGroups}
           customIdolGroups={customIdolGroups}
           recognizedGroupInfo={recognizedGroupInfo}
@@ -1613,18 +1831,25 @@ export default function App() {
           onImportExternalUrl={handleImportExternalUrl}
           onSelectSavedExternalVideo={(v) => {
             setLocalMedia(null);
-            // 兼容旧版收藏中遗留的 iframe 记录：若含 bvid 自动升级为原生 3D MP4 代理流！
+            // 兼容旧版收藏中遗留记录：自动升级为手机/电脑全通的 B站/网易云官方直嵌播放器！
             const upgraded =
-              v.mode === 'iframe' && v.bvid
+              (v.mode === 'iframe' || v.mode === 'tab-capture') && v.bvid
                 ? {
                     ...v,
-                    mode: 'video',
-                    embedUrl: `/api/video-proxy?bvid=${encodeURIComponent(v.bvid)}&p=${v.page || 1}`,
-                    note: '已自动升级为 B站原生 MP4 流 -> 真 3D 舞台巨幕渲染（绝不遮挡 3D 偶像！）',
+                    mode: 'embed-bili',
+                    embedUrl: buildBiliEmbedUrl({ bvid: v.bvid, page: v.page || 1, autoplay: true }),
+                    note: '已自动升级为 B站官方 HTML5 直嵌播放器（手机/电脑全端通用！）',
+                  }
+                : v.neteaseId && v.mode !== 'embed-netease'
+                ? {
+                    ...v,
+                    mode: 'embed-netease',
+                    embedUrl: buildNeteaseEmbedUrl(v.neteaseId, true),
+                    note: '已切换网易云音乐官方外链播放器（手机/电脑全端通用！）',
                   }
                 : v;
             setExternalVideo(upgraded);
-            showToast(`📺 已切换外部视频：${upgraded.title}`);
+            showToast(`📺 已切换外部音源：${upgraded.title}`);
           }}
           onDeleteSavedExternalVideo={(id) => setSavedExternalVideos(storage.deleteExternalVideo(id))}
           onClearExternalVideo={handleClearExternalVideo}
@@ -1667,6 +1892,10 @@ export default function App() {
           onMasaiCommand={handleMasaiCommand}
           onCycleOshi={handleCycleOshi}
           hasStageVideo={Boolean((externalVideo && externalVideo.mode === 'video') || localMedia?.isVideo)}
+          stageDockSource={stageDockSource}
+          audioSourcePref={audioSourcePref}
+          onSwitchAudioSource={handleSwitchAudioSource}
+          onLiveTapBpm={handleLiveTapBpm}
           videoPaused={videoPaused}
           onToggleStageVideoPlay={handleToggleStageVideoPlay}
           showStageIdols={showStageIdols}

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { VENUES, GROUPS, SONGS, ENTRANCE_SES, PENLIGHT_COLORS } from '../data/liveData';
 import { CN_IDOL_GROUPS, IDOL_AGENCIES, parseOfficialWeiboRosterText } from '../data/cnIdolGroupsDb';
+import { supportsTabCapture } from '../utils/mediaLinkParser';
 
 export default function LobbyModal({
   config,
@@ -42,6 +43,8 @@ export default function LobbyModal({
   onClearLocalMedia,
   externalVideo,
   savedExternalVideos,
+  audioSourcePref = 'official',
+  onChangeAudioSourcePref,
   allGroups,
   customIdolGroups,
   recognizedGroupInfo,
@@ -70,6 +73,8 @@ export default function LobbyModal({
   const [weiboHandleInput, setWeiboHandleInput] = useState('');
   const [weiboRosterText, setWeiboRosterText] = useState('');
   const fileInputRef = useRef(null);
+  const canTabCapture = supportsTabCapture();
+  const officialSongsCount = SONGS.filter((s) => s.bvid || s.neteaseId).length;
 
   const groupPool = allGroups && allGroups.length ? allGroups : GROUPS;
   const selectedVenue = VENUES.find((v) => v.id === config.venueId) || VENUES[0];
@@ -93,7 +98,7 @@ export default function LobbyModal({
         groupId: 'cn-ultima',
         oshiId: 'ult-1',
         penlightColor: '#2563eb',
-        setlist: ['song-ult-1', 'song-vtx-1', 'song-lps-1'],
+        setlist: ['song-ult-1', 'song-vtx-3', 'song-lps-5'],
         unrestricted: true,
         resMode: 'guaranteed',
         seId: 'se-royal',
@@ -561,6 +566,43 @@ export default function LobbyModal({
               )}
             </div>
 
+            {/* 音源引擎偏好（真原唱零成本直嵌 vs 离线合成伴奏 vs 手机后台同步） */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 8,
+                padding: '9px 12px',
+                marginBottom: 10,
+                borderRadius: 10,
+                background: 'rgba(18, 22, 48, 0.85)',
+                border: '1px solid rgba(56, 189, 248, 0.42)',
+              }}
+            >
+              <div style={{ fontSize: 11.5, color: '#e0f2fe', fontWeight: 800 }}>
+                🎵 内置真实地偶原唱直连（已收录 <span style={{ color: '#4ade80' }}>{officialSongsCount}</span> 首官方 B站MV / 网易云原唱，零流量成本·手机电脑通用）：
+              </div>
+              <div className="pill-row">
+                {[
+                  { id: 'official', label: '🎵 优先真原唱/MV（推荐）' },
+                  { id: 'netease', label: '🔴 优先网易云原唱' },
+                  { id: 'synth', label: '🎹 离线合成伴奏' },
+                  { id: 'bg-sync', label: '🎧 后台听歌静音同步' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    className={`btn btn-sm ${audioSourcePref === opt.id ? 'btn-active' : ''}`}
+                    style={{ fontSize: 11, padding: '3px 9px' }}
+                    onClick={() => onChangeAudioSourcePref?.(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* 曲目列表 */}
             <div className="song-list scroll-thin">
               {visibleSongs.map((s) => {
@@ -573,11 +615,28 @@ export default function LobbyModal({
                     onClick={() => selectSingleSong(s.id)}
                   >
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {s.title}
+                      <div style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</span>
                       </div>
-                      <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-                        {s.category} · {s.bpm} BPM · {Math.floor(s.duration / 60)}:{String(s.duration % 60).padStart(2, '0')}
+                      <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5 }}>
+                        {s.bvid && (
+                          <span style={{ fontSize: 9.5, fontWeight: 900, padding: '1px 5px', borderRadius: 4, background: 'rgba(244,114,182,0.22)', color: '#f9a8d4', border: '1px solid rgba(244,114,182,0.45)' }}>
+                            📺 B站MV
+                          </span>
+                        )}
+                        {s.neteaseId && (
+                          <span style={{ fontSize: 9.5, fontWeight: 900, padding: '1px 5px', borderRadius: 4, background: 'rgba(239,68,68,0.22)', color: '#fca5a5', border: '1px solid rgba(239,68,68,0.45)' }}>
+                            🎵 网易云原唱
+                          </span>
+                        )}
+                        {!s.bvid && !s.neteaseId && (
+                          <span style={{ fontSize: 9.5, fontWeight: 800, padding: '1px 5px', borderRadius: 4, background: 'rgba(148,163,184,0.16)', color: '#cbd5e1' }}>
+                            🎹 合成
+                          </span>
+                        )}
+                        <span>
+                          {s.category} · {s.bpm} BPM · {Math.floor(s.duration / 60)}:{String(s.duration % 60).padStart(2, '0')}
+                        </span>
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 4, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
@@ -653,46 +712,48 @@ export default function LobbyModal({
               </div>
             )}
 
-            {/* 王牌方案：全平台标签页画面直投真 3D 巨幕（彻底根治 B站风控 & 微博黑屏！） */}
-            <div
-              className="upload-zone"
-              style={{
-                borderColor: tabCaptureActive ? '#4ade80' : 'rgba(56, 189, 248, 0.72)',
-                background: tabCaptureActive ? 'rgba(16, 56, 36, 0.5)' : 'rgba(12, 34, 62, 0.52)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <MonitorPlay size={22} color={tabCaptureActive ? '#4ade80' : '#38bdf8'} />
-                <div>
-                  <div style={{ fontSize: 13.5, fontWeight: 900, color: tabCaptureActive ? '#bbf7d0' : '#e0f2fe' }}>
-                    {tabCaptureActive
-                      ? '🟢 实时标签页捕获直投中（真 3D 舞台大屏 · 零风控零黑屏！）'
-                      : '★ 推荐：一键捕获浏览器标签页直投 3D 巨幕（B站 / 微博 / 抖音 / 小红书全平台零风控！）'}
-                  </div>
-                  <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 2 }}>
-                    在浏览器另开一个标签页正常播放微博或 B站 地偶视频，点右侧按钮选中该标签页（勾选“共享音频”）即可原画直投 3D 巨幕，3D 偶像立体挡在视频前！
+            {/* 王牌方案：电脑端标签页画面直投真 3D 巨幕（手机端浏览器不支持 getDisplayMedia，自动隐藏不误导！） */}
+            {canTabCapture && (
+              <div
+                className="upload-zone"
+                style={{
+                  borderColor: tabCaptureActive ? '#4ade80' : 'rgba(56, 189, 248, 0.72)',
+                  background: tabCaptureActive ? 'rgba(16, 56, 36, 0.5)' : 'rgba(12, 34, 62, 0.52)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <MonitorPlay size={22} color={tabCaptureActive ? '#4ade80' : '#38bdf8'} />
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 900, color: tabCaptureActive ? '#bbf7d0' : '#e0f2fe' }}>
+                      {tabCaptureActive
+                        ? '🟢 实时标签页捕获直投中（真 3D 舞台大屏 · 零风控零黑屏！）'
+                        : '💻 电脑端进阶：一键捕获浏览器标签页直投 3D 巨幕（微博 / 抖音 / 任意网页）'}
+                    </div>
+                    <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 2 }}>
+                      电脑端另开标签页播放微博/B站视频，勾选“共享音频”即可贴到 3D 大屏；手机端请直接使用下方「全端链接直连」或上方预设原唱！
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="pill-row">
-                {tabCaptureActive ? (
-                  <>
-                    <button className="btn btn-sm" onClick={handleTapBpm}>
-                      打拍测速 ({config.localBpm} BPM)
+                <div className="pill-row">
+                  {tabCaptureActive ? (
+                    <>
+                      <button className="btn btn-sm" onClick={handleTapBpm}>
+                        打拍测速 ({config.localBpm} BPM)
+                      </button>
+                      <button className="btn btn-sm" onClick={onStopTabCapture}>
+                        停止捕获
+                      </button>
+                    </>
+                  ) : (
+                    <button className="btn btn-primary btn-sm" onClick={onStartTabCapture}>
+                      <MonitorPlay size={14} /> 捕获标签页直投 3D 巨幕
                     </button>
-                    <button className="btn btn-sm" onClick={onStopTabCapture}>
-                      停止捕获
-                    </button>
-                  </>
-                ) : (
-                  <button className="btn btn-primary btn-sm" onClick={onStartTabCapture}>
-                    <MonitorPlay size={14} /> 捕获 B站/微博 标签页直投 3D 巨幕
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* 一键导入外部链接（B站 / 微博 / 直链 MP4）无缝衔接中国地偶视频资料！ */}
+            {/* 一键导入外部链接（手机端 & 电脑端全通！支持 B站 BV/b23.tv、网易云音乐、QQ音乐、微博、MP4/MP3直链） */}
             <div
               className="upload-zone"
               style={{
@@ -708,12 +769,12 @@ export default function LobbyModal({
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 800, color: '#fbcfe8' }}>
                       {externalVideo
-                        ? `已载入外部链接 [${externalVideo.platform === 'bilibili' ? 'B站' : externalVideo.platform === 'weibo' ? '微博' : '直链'}]：${externalVideo.title}`
-                        : '外部链接导入（支持粘贴 B站分享文案 / BV号 / 微博链接 / 直链 MP4）'}
+                        ? `已载入 [${externalVideo.platform === 'bilibili' ? 'B站' : externalVideo.platform === 'netease' ? '网易云' : externalVideo.platform === 'qqmusic' ? 'QQ音乐' : externalVideo.platform === 'weibo' ? '微博' : '直链'}]：${externalVideo.title}`
+                        : '📱 手机/电脑全端链接直连（B站 BV/b23.tv · 网易云音乐 · QQ音乐 · 微博 · MP4/MP3）'}
                     </div>
                     <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 2 }}>
                       {externalVideo?.note ||
-                        'B站公开视频与直链 MP4 将直接解析原生流，作为真 3D WebGL 巨幕纹理渲染（3D 偶像立体站立在视频前方，绝不遮挡！）；微博/抖音支持一键新窗口打开 + 捕获标签页直投真 3D 巨幕！'}
+                        '无需电脑捕获网页！手机直接粘贴 B站 BV 号、网易云单曲链接即可官方直嵌播放真原声，并自动识别团名同步成员应援色！'}
                     </div>
                   </div>
                 </div>
@@ -724,10 +785,10 @@ export default function LobbyModal({
                         className="btn btn-sm"
                         onClick={() => window.open(externalVideo.sourceUrl, '_blank', 'noopener,noreferrer')}
                       >
-                        <ExternalLink size={12} /> 新窗口打开原视频
+                        <ExternalLink size={12} /> {externalVideo.mode === 'b23-pending' ? '打开获取 BV 号' : '打开原链接'}
                       </button>
                     )}
-                    {externalVideo.mode === 'tab-capture' && !tabCaptureActive && (
+                    {canTabCapture && externalVideo.mode === 'tab-capture' && !tabCaptureActive && (
                       <button className="btn btn-primary btn-sm" onClick={onStartTabCapture}>
                         <MonitorPlay size={12} /> 捕获该标签页直投 3D 大屏
                       </button>
@@ -755,10 +816,10 @@ export default function LobbyModal({
                       setResolvingUrl(false);
                     }
                   }}
-                  placeholder="粘贴 B站链接 / BV号 / b23.tv / 微博视频链接 / 直链 MP4..."
+                  placeholder="粘贴 B站 BV/b23.tv / 网易云单曲链接 / QQ音乐分享文案 / MP4·MP3直链..."
                   style={{
                     flex: 1,
-                    minWidth: 220,
+                    minWidth: 200,
                     padding: '8px 12px',
                     borderRadius: 10,
                     border: '1px solid rgba(244,114,182,0.45)',
@@ -777,8 +838,40 @@ export default function LobbyModal({
                     setResolvingUrl(false);
                   }}
                 >
-                  {resolvingUrl ? '解析中...' : '解析并投屏至 3D 大屏'}
+                  {resolvingUrl ? '解析中...' : '解析并直连开演'}
                 </button>
+              </div>
+
+              {/* 手机端 1 键快捷试填示例，直观体验手机端链接识别 + 原唱直连！ */}
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 11, color: '#94a3b8' }}>
+                <span>一键试连：</span>
+                {[
+                  {
+                    label: '🎵 网易云·绝叫Emotion',
+                    val: '分享究極Ultima的单曲《绝叫Emotion》: https://y.music.163.com/m/song?id=1901890684',
+                  },
+                  {
+                    label: '📺 B站MV·StarHoney',
+                    val: '【StarHoney】STARHONEY SYNDROME LIVE映像 https://www.bilibili.com/video/BV1X3cpzTE8U',
+                  },
+                  {
+                    label: '🎵 网易云·碎夜瑠璃 夏夕空',
+                    val: '分享碎夜瑠璃LapisLazuli的单曲《夏夕空》: https://y.music.163.com/m/song?id=3346003881',
+                  },
+                ].map((ex) => (
+                  <button
+                    key={ex.label}
+                    className="btn btn-sm"
+                    style={{ padding: '2px 8px', fontSize: 10.5 }}
+                    onClick={async () => {
+                      setResolvingUrl(true);
+                      await onImportExternalUrl(ex.val);
+                      setResolvingUrl(false);
+                    }}
+                  >
+                    {ex.label}
+                  </button>
+                ))}
               </div>
 
               {/* 链接自动识别结果卡片：根据官方微博资料给出团体人物与对应应援色！ */}
