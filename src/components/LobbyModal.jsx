@@ -287,10 +287,10 @@ export default function LobbyModal({
                   border: '1px solid rgba(168, 85, 247, 0.3)',
                 }}
               >
-                {/* 1. 场内规制安保力度 */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {/* 1. 场内规制安保力度（1~4 级分点说明） */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#fca5a5' }}>
-                    🛡 安保规制力度：{['0 放任不管', '1 温和劝阻', '2 严管抓捕', '3 铁腕清场'][crowdPrefs.securityLevel ?? 2]}
+                    🛡 安保规制力度：{['1. 放任不管', '2. 温和劝阻', '3. 严管抓捕', '4. 铁腕清场'][crowdPrefs.securityLevel ?? 2]}
                   </div>
                   <div className="pill-row">
                     {[0, 1, 2, 3].map((lv) => (
@@ -300,19 +300,34 @@ export default function LobbyModal({
                         style={{ padding: '3px 8px', fontSize: 11 }}
                         onClick={() => onUpdateCrowdPrefs?.({ securityLevel: lv })}
                       >
-                        {['放任', '温和', '严管', '铁腕'][lv]}
+                        {lv + 1}. {['放任', '温和', '严管', '铁腕'][lv]}
                       </button>
                     ))}
                   </div>
-                  <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
-                    规制场起飞/冲浪/开圈，黑衣大檐帽 SECURITY 将冲来架你出场！
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2.5, fontSize: 10.5, lineHeight: 1.4, color: '#94a3b8' }}>
+                    {[
+                      '1. 放任：0 名安保，全场无规制抓捕',
+                      '2. 温和：2 名安保，规制场违规先警告 1 次、再犯架出场',
+                      '3. 严管：4 名安保走道巡逻，抓捕起飞/冲浪（全员冲浪会管不过来）',
+                      '4. 铁腕：6 名安保高敏盯防，规制场初犯零警告直接秒抓架离',
+                    ].map((desc, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          color: (crowdPrefs.securityLevel ?? 2) === i ? '#fecaca' : '#94a3b8',
+                          fontWeight: (crowdPrefs.securityLevel ?? 2) === i ? 700 : 400,
+                        }}
+                      >
+                        {desc}
+                      </div>
+                    ))}
                   </div>
                 </div>
 
-                {/* 2. 最前管理 & 壁子态度 */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {/* 2. 最前管理 & 壁子态度（1~4 级分点说明） */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047' }}>
-                    💢 最前管理＆壁子：{['0 佛系（无反应）', '1 常规（无壁子·护杆）', '2 凶狠（5名壁子）', '3 死守（10壁子紧贴护管）'][crowdPrefs.managerAttitude ?? 2]}
+                    💢 最前管理＆壁子：{['1. 佛系和平', '2. 常规护杆', '3. 凶狠(5壁子)', '4. 死守(10壁子)'][crowdPrefs.managerAttitude ?? 2]}
                   </div>
                   <div className="pill-row">
                     {[0, 1, 2, 3].map((lv) => (
@@ -322,19 +337,34 @@ export default function LobbyModal({
                         style={{ padding: '3px 8px', fontSize: 11 }}
                         onClick={() => onUpdateCrowdPrefs?.({ managerAttitude: lv })}
                       >
-                        {['佛系', '常规', '凶狠', '死守'][lv]}
+                        {lv + 1}. {['佛系', '常规', '凶狠', '死守'][lv]}
                       </button>
                     ))}
                   </div>
-                  <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
-                    入场就在杆位不会被肘；佛系无反应；常规无壁子但摸别人杆会被骂「别碰我的杆！」；凶狠起出现壁子，死守时壁子紧贴后排死守前管！
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2.5, fontSize: 10.5, lineHeight: 1.4, color: '#94a3b8' }}>
+                    {[
+                      '1. 佛系：0 名壁子，前管和平看演，不肘击玩家（入场杆位永不被肘）',
+                      '2. 常规：0 名壁子，前管平日交替/副歌集体马赛；碰别人杆会被肘骂',
+                      '3. 凶狠：5 名壁子后排护杆，拦截冲排与起飞底座（需按 B 指挥底座开肘）',
+                      '4. 死守：10 名壁子紧贴护管，拦截一切冲排/起飞底座，硬顶将被肘翻坠落',
+                    ].map((desc, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          color: (crowdPrefs.managerAttitude ?? 2) === i ? '#fef08a' : '#94a3b8',
+                          fontWeight: (crowdPrefs.managerAttitude ?? 2) === i ? 700 : 400,
+                        }}
+                      >
+                        {desc}
+                      </div>
+                    ))}
                   </div>
                 </div>
 
-                {/* 3. 后区「宴 / 空」厄介疯狂程度 */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {/* 3. 后区「宴 / 空」猴子疯狂度（1~4 级分点说明） */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#fdba74' }}>
-                    🔥 后区「宴/空」厄介疯狂度：{['0 乖巧打Call', '1 活跃应援', '2 暴走冲浪', '3 源源不断起飞'][crowdPrefs.monkeyCraziness ?? 2]}
+                    🔥 后区「宴/空」猴子：{['1. 乖巧打Call', '2. 活跃应援', '3. 暴走冲浪', '4. 地狱厄介'][crowdPrefs.monkeyCraziness ?? 2]}
                   </div>
                   <div className="pill-row">
                     {[0, 1, 2, 3].map((lv) => (
@@ -344,12 +374,27 @@ export default function LobbyModal({
                         style={{ padding: '3px 8px', fontSize: 11 }}
                         onClick={() => onUpdateCrowdPrefs?.({ monkeyCraziness: lv })}
                       >
-                        {['乖巧', '活跃', '暴走', '地狱'][lv]}
+                        {lv + 1}. {['乖巧', '活跃', '暴走', '地狱'][lv]}
                       </button>
                     ))}
                   </div>
-                  <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
-                    身穿「宴 / 空」大字T！规制场安保会不断抓走违规者，但人数有限管不过来，依然源源不断起飞冲浪＆冲前排互肘！
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2.5, fontSize: 10.5, lineHeight: 1.4, color: '#94a3b8' }}>
+                    {[
+                      '1. 乖巧：老实跟节奏挥棒/振りコピ，不开圈不冲前排',
+                      '2. 活跃：副歌积极推しジャン/二步跳，偶发小规模起飞与冲浪',
+                      '3. 暴走：高频开圈/冲浪/多点起飞/压缩，往前冲排时与壁子互肘',
+                      '4. 地狱：满场 UO 转圈/冲浪潮/全体起飞，压缩与起飞冲前触发互肘及底座被肘坠落',
+                    ].map((desc, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          color: (crowdPrefs.monkeyCraziness ?? 2) === i ? '#fed7aa' : '#94a3b8',
+                          fontWeight: (crowdPrefs.monkeyCraziness ?? 2) === i ? 700 : 400,
+                        }}
+                      >
+                        {desc}
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>

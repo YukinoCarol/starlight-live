@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createExact12JointRig } from './WotageiPosePlayer';
 
 // 实时荧光棒光轨拖尾（Ribbon Trail）—— 让挥棒、落ちサビ、サンダースネイク、ロザリオ拥有震撼真光轨残影！
 export class PenlightTrail {
@@ -176,9 +177,12 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
   const backTex = createPlayerShirtBackTexture(groupName, oshiName, accentHex);
   const shirtBackMat = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.6 });
 
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
   const torsoPivot = new THREE.Group();
   torsoPivot.position.y = 0.9;
-  root.add(torsoPivot);
+  bodyGroup.add(torsoPivot);
 
   const torsoMats = [shirtSideMat, shirtSideMat, shirtSideMat, shirtSideMat, shirtBackMat, shirtSideMat];
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.24), torsoMats);
@@ -216,7 +220,7 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
     sole.position.set(0, -0.46, -0.04);
     knee.add(calf, shoe, sole);
     hip.add(thigh, knee);
-    root.add(hip);
+    bodyGroup.add(hip);
     return { hip, knee };
   };
   const leftLeg = buildLeg(-1);
@@ -272,13 +276,27 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
   halo.position.y = 0.03;
   root.add(halo);
 
+  // 1:1 MygoLivePractice 逐骨连接 12 关节地下艺 & 胸前底握大闪 UO 转圈专用躯体（切换时无缝隐藏常规 bodyGroup！）
+  const exactRig = createExact12JointRig({
+    shirtColor: '#f1f5f9',
+    pantsColor: '#171923',
+    skinColor: '#f6d2be',
+    hairColor: '#1e1b29',
+    shoeColor: '#ffffff',
+    penColor: accentHex || '#ff5ca8',
+    includeUo: true,
+  });
+  root.add(exactRig.group);
+
   // UO 暖橙色实时动态点光源（开大闪/转圈时真实照亮人物躯干与周围栏杆人群！）
-  const uoLight = new THREE.PointLight('#ff8811', 0, 5.2, 1.8);
+  const uoLight = new THREE.PointLight('#ff8811', 0, 5.8, 1.7);
   uoLight.position.set(0, 1.52, -0.32);
   root.add(uoLight);
 
   return {
     root,
+    bodyGroup,
+    exactRig,
     torsoPivot,
     head,
     leftArm,
@@ -286,10 +304,15 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
     leftLeg,
     rightLeg,
     uoLight,
+    setExactRigMode: (enabled) => {
+      bodyGroup.visible = !enabled;
+      exactRig.group.visible = Boolean(enabled);
+    },
     setPenlightStyle: (on, dual, colorObj, uoBoost) => {
       leftArm.penlight.group.visible = on;
       rightArm.penlight.group.visible = on && dual;
-      uoLight.intensity = on && uoBoost ? 4.2 : 0;
+      uoLight.intensity = on && uoBoost ? 4.8 : 0;
+      exactRig.setPenColor(colorObj);
       [leftArm.penlight, rightArm.penlight].forEach((p) => {
         p.tubeMat.color.copy(colorObj);
         p.glowMat.color.copy(colorObj);
@@ -357,11 +380,25 @@ export function buildFirstPersonRig() {
     penlight.group.position.set(0, 0.03, -0.02);
     penlight.group.rotation.set(0.14, 0, side < 0 ? 0.1 : -0.1);
 
+    // 第一人称 UO 转圈专用橙光残影光环
+    const fpUoRingMat = new THREE.MeshBasicMaterial({
+      color: '#ff7b1c',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const fpUoRing = new THREE.Mesh(new THREE.RingGeometry(0.09, 0.17, 24), fpUoRingMat);
+    fpUoRing.position.set(-side * 0.14, 0.0, -0.02);
+    fpUoRing.rotation.y = Math.PI * 0.5;
+    fpUoRing.visible = false;
+
     wrist.add(fistHand, openPalm, pointHand, penlight.group);
-    group.add(sleeve, forearm, wrist);
+    group.add(sleeve, forearm, wrist, fpUoRing);
     group.position.set(side * 0.31, -0.34, -0.38);
     rig.add(group);
-    return { group, wrist, fistHand, openPalm, pointHand, penlight };
+    return { group, wrist, fistHand, openPalm, pointHand, penlight, fpUoRing, fpUoRingMat };
   };
 
   const left = buildFPArm(-1);
@@ -391,9 +428,26 @@ export function buildFirstPersonRig() {
       [left.penlight, right.penlight].forEach((p) => {
         p.tubeMat.color.copy(colorObj);
         p.glowMat.color.copy(colorObj);
-        p.glowMat.opacity = uoBoost ? 0.82 : 0.38;
-        if (p.uoHaloMat) p.uoHaloMat.opacity = uoBoost ? 0.58 : 0;
+        p.glowMat.opacity = uoBoost ? 0.88 : 0.38;
+        if (p.uoHaloMat) p.uoHaloMat.opacity = uoBoost ? 0.65 : 0;
       });
+    },
+    setDirectStickAlignment: (direct, showUoWheel = false) => {
+      if (direct) {
+        left.penlight.group.position.set(0, 0, 0);
+        left.penlight.group.rotation.set(0, 0, 0);
+        right.penlight.group.position.set(0, 0, 0);
+        right.penlight.group.rotation.set(0, 0, 0);
+      } else {
+        left.penlight.group.position.set(0, 0.03, -0.02);
+        left.penlight.group.rotation.set(0.14, 0, 0.1);
+        right.penlight.group.position.set(0, 0.03, -0.02);
+        right.penlight.group.rotation.set(0.14, 0, -0.1);
+      }
+      left.fpUoRing.visible = showUoWheel;
+      right.fpUoRing.visible = showUoWheel;
+      left.fpUoRingMat.opacity = showUoWheel ? 0.28 : 0;
+      right.fpUoRingMat.opacity = showUoWheel ? 0.28 : 0;
     },
   };
 }

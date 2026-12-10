@@ -1,29 +1,111 @@
 import * as THREE from 'three';
 import WOTAGEI_POSES from '../data/wotageiPosesData.json';
 
-// 1:1 复刻 MygoLivePractice 地下艺 12 关节真实骨骼运动学参数
+// ==================== 1:1 复刻 MygoLivePractice 地下艺 & UO 转圈核心数学 ====================
 const BODY_SCALE = 0.59;
 const DEPTH = [0, 0, -0.08, -0.115, -0.16, -0.215, 0.025, 0.025, -0.075, -0.075, 0, 0];
 
 export const WOTAGEI_1TO1_IDS = new Set(['thundersnake', 'dragoon_spear', 'muramasa', 'zensnake']);
 
-const DOWN = new THREE.Vector3(0, -1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
-
-// 复用临时数学对象，避免 60fps 产生 GC 抖动
-const _vA = new THREE.Vector3();
-const _vB = new THREE.Vector3();
-const _vX = new THREE.Vector3();
-const _vY = new THREE.Vector3();
-const _vZ = new THREE.Vector3();
-const _mat = new THREE.Matrix4();
-const _qTorso = new THREE.Quaternion();
-const _qInvTorso = new THREE.Quaternion();
-const _qSh = new THREE.Quaternion();
-const _qInvSh = new THREE.Quaternion();
-const _qHip = new THREE.Quaternion();
-const _qInvHip = new THREE.Quaternion();
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _vS = new THREE.Vector3();
+const _vE = new THREE.Vector3();
+const _vW = new THREE.Vector3();
+const _vN = new THREE.Vector3();
+const _vP0 = new THREE.Vector3();
+const _vP1 = new THREE.Vector3();
+const _vPole = new THREE.Vector3();
 const _pts = Array.from({ length: 12 }, () => new THREE.Vector3());
+const _hip = new THREE.Vector3();
+const _chest = new THREE.Vector3();
+
+// 1:1 复刻 MygoLivePractice 共享几何体（零 GC、极低显存，供玩家与全员圈内/后区猴子共用）
+const cyl = (r) => new THREE.CylinderGeometry(r, r, 1, 10);
+const SHARED_GEO = {
+  torso: cyl(0.15),
+  head: new THREE.SphereGeometry(0.125, 12, 10),
+  hair: new THREE.SphereGeometry(0.136, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+  thigh: cyl(0.072),
+  shin: cyl(0.056),
+  foot: new THREE.BoxGeometry(0.105, 0.075, 0.22),
+  upper: cyl(0.048),
+  fore: cyl(0.039),
+  hand: new THREE.SphereGeometry(0.048, 8, 8),
+  pen: cyl(0.022),
+  penGlow: cyl(0.048),
+  // 1:1 MygoLivePractice UO 化学棒（底部黑握柄 + 炽白灯芯 + 橙红发光管 + 锥形转圈残影光轮！）
+  uoGrip: new THREE.CylinderGeometry(0.018, 0.016, 0.085, 8),
+  uoCore: new THREE.CylinderGeometry(0.015, 0.015, 0.23, 8),
+  uoTube: new THREE.CylinderGeometry(0.024, 0.022, 0.25, 10),
+  uoGlow: new THREE.CylinderGeometry(0.052, 0.044, 0.27, 10),
+  uoRing: new THREE.CylinderGeometry(0.105, 0.233, 0.315, 24, 1, true),
+};
+
+let _uoRingTex = null;
+let _uoSparkTex = null;
+
+function getUoRingTexture() {
+  if (_uoRingTex) return _uoRingTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0.0, 'rgba(255, 236, 170, 0.0)');
+  grad.addColorStop(0.28, 'rgba(255, 148, 36, 0.65)');
+  grad.addColorStop(0.65, 'rgba(255, 96, 14, 0.92)');
+  grad.addColorStop(1.0, 'rgba(255, 68, 0, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  _uoRingTex = new THREE.CanvasTexture(c);
+  _uoRingTex.colorSpace = THREE.SRGBColorSpace;
+  return _uoRingTex;
+}
+
+function getUoSparkTexture() {
+  if (_uoSparkTex) return _uoSparkTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255, 255, 235, 1.0)');
+  g.addColorStop(0.3, 'rgba(255, 180, 56, 0.92)');
+  g.addColorStop(0.68, 'rgba(255, 92, 10, 0.35)');
+  g.addColorStop(1, 'rgba(255, 60, 0, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  _uoSparkTex = new THREE.CanvasTexture(c);
+  _uoSparkTex.colorSpace = THREE.SRGBColorSpace;
+  return _uoSparkTex;
+}
+
+// 1:1 MygoLivePractice vt(mesh, pA, pB)：将单位长度柱体精确拉伸、居中并定向连接两点 pA -> pB！
+export function placeLimbBetween(mesh, a, b) {
+  _v1.subVectors(b, a);
+  const len = _v1.length() || 1e-4;
+  mesh.position.addVectors(a, b).multiplyScalar(0.5);
+  mesh.scale.set(mesh.userData.sx || 1, len, mesh.userData.sz || 1);
+  mesh.quaternion.setFromUnitVectors(UP, _v1.multiplyScalar(1 / len));
+}
+
+// 1:1 MygoLivePractice Kn(start, target, len1, len2, poleDir, outMid, outEnd)：解析 2 骨 IK！
+export function solveTwoBoneIK(start, target, L1, L2, pole, outElbow, outWrist) {
+  _v1.subVectors(target, start);
+  const rawD = _v1.length() || 1e-4;
+  const clampedD = Math.min(Math.max(rawD, 0.06), L1 + L2 - 0.003);
+  _v1.multiplyScalar(1 / rawD);
+  const d = (L1 * L1 - L2 * L2 + clampedD * clampedD) / (2 * clampedD);
+  const h = Math.sqrt(Math.max(0, L1 * L1 - d * d));
+  _v2.copy(pole).addScaledVector(_v1, -pole.dot(_v1));
+  if (_v2.lengthSq() < 1e-6) _v2.set(0, 0, 1);
+  _v2.normalize();
+  outElbow.copy(start).addScaledVector(_v1, d).addScaledVector(_v2, h);
+  outWrist.copy(start).addScaledVector(_v1, clampedD);
+}
 
 export function getWotageiDurationSec(moveId, bpm = 175) {
   const data = WOTAGEI_POSES[moveId];
@@ -33,9 +115,8 @@ export function getWotageiDurationSec(moveId, bpm = 175) {
 }
 
 /**
- * 按当前拍数插值采样 1:1 12 关节 3D 局部坐标（与 MygoLivePractice projectPose 数学完全一致）
- * 关节编号:
- * 0:左肩 1:右肩 2:左肘 3:右肘 4:左腕 5:右腕 6:左髋 7:右髋 8:左膝 9:右膝 10:左脚 11:右脚
+ * 1:1 复刻 MygoLivePractice projectPose + techniquePose：
+ * 精确采样 12 关节 3D 坐标（0:左肩 1:右肩 2:左肘 3:右肘 4:左腕 5:右腕 6:左髋 7:右髋 8:左膝 9:右膝 10:左脚 11:右脚）
  */
 export function sampleWotageiPoints(moveId, progress01) {
   const data = WOTAGEI_POSES[moveId];
@@ -66,135 +147,391 @@ export function sampleWotageiPoints(moveId, progress01) {
     const py = f0[j][1] + (f1[j][1] - f0[j][1]) * w;
     _pts[j].set(-(px - rootX) * BODY_SCALE, 0.05 + (heel - py) * BODY_SCALE, DEPTH[j]);
   }
-  return _pts;
+  _hip.addVectors(_pts[6], _pts[7]).multiplyScalar(0.5);
+  _chest.addVectors(_pts[0], _pts[1]).multiplyScalar(0.5);
+  return { points: _pts, hip: _hip, chest: _chest };
 }
 
 /**
- * 将精确 12 关节 3D 骨骼矢量 1:1 解算到 3D 玩家化身 / 圈内同步观众模型（四元数无万向节锁，精准还原每一帧角度！）
+ * 构建 1:1 MygoLivePractice 风格 12 关节逐骨连接躯体（挂载于玩家或圈内 NPC root 下，开打地下艺/UO转圈时直接切换显隐！）
  */
-export function applyWotageiPoseToAvatar(avatar, moveId, progress01, baseHipY = 0.90) {
-  if (!avatar) return null;
-  const pts = sampleWotageiPoints(moveId, progress01);
-  if (!pts) return null;
+export function createExact12JointRig({
+  shirtColor = '#f1f5f9',
+  pantsColor = '#171923',
+  skinColor = '#f6d2be',
+  hairColor = '#1e1b29',
+  shoeColor = '#ffffff',
+  penColor = '#ff5ca8',
+  includeUo = true,
+} = {}) {
+  const group = new THREE.Group();
+  group.visible = false;
 
-  const hipMidX = (pts[6].x + pts[7].x) * 0.5;
-  const hipMidY = (pts[6].y + pts[7].y) * 0.5;
-  const hipMidZ = (pts[6].z + pts[7].z) * 0.5;
+  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.65 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.85 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.58 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.55, flatShading: true });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: shoeColor, roughness: 0.45 });
 
-  const chestMidX = (pts[0].x + pts[1].x) * 0.5;
-  const chestMidY = (pts[0].y + pts[1].y) * 0.5;
-  const chestMidZ = (pts[0].z + pts[1].z) * 0.5;
+  const torso = new THREE.Mesh(SHARED_GEO.torso, shirtMat);
+  torso.userData.sx = 1.32;
+  torso.userData.sz = 0.85;
+  const head = new THREE.Mesh(SHARED_GEO.head, skinMat);
+  const hair = new THREE.Mesh(SHARED_GEO.hair, hairMat);
+  group.add(torso, head, hair);
 
-  // 1. 躯干精准朝向（由骨盆中点->胸口中点定义脊柱轴 Y，左肩->右肩定义横轴 X）
-  _vY.set(chestMidX - hipMidX, chestMidY - hipMidY, chestMidZ - hipMidZ);
-  if (_vY.lengthSq() < 1e-5) _vY.copy(UP);
-  else _vY.normalize();
+  const penMat = new THREE.MeshBasicMaterial({ color: penColor });
+  const penGlowMat = new THREE.MeshBasicMaterial({
+    color: penColor,
+    transparent: true,
+    opacity: 0.44,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
 
-  _vX.set(pts[1].x - pts[0].x, pts[1].y - pts[0].y, pts[1].z - pts[0].z);
-  if (_vX.lengthSq() < 1e-5) _vX.set(1, 0, 0);
-  else _vX.normalize();
+  const makeSide = (sideSign) => {
+    const thigh = new THREE.Mesh(SHARED_GEO.thigh, pantsMat);
+    const shin = new THREE.Mesh(SHARED_GEO.shin, pantsMat);
+    const foot = new THREE.Mesh(SHARED_GEO.foot, shoeMat);
+    const upper = new THREE.Mesh(SHARED_GEO.upper, shirtMat);
+    const fore = new THREE.Mesh(SHARED_GEO.fore, skinMat);
+    const hand = new THREE.Mesh(SHARED_GEO.hand, skinMat);
+    const pen = new THREE.Mesh(SHARED_GEO.pen, penMat);
+    const penGlow = new THREE.Mesh(SHARED_GEO.penGlow, penGlowMat);
+    const tipTop = new THREE.Object3D();
+    const tipBot = new THREE.Object3D();
+    group.add(thigh, shin, foot, upper, fore, hand, pen, penGlow, tipTop, tipBot);
 
-  // 确保正面朝 -Z（右手系：X 向右，Y 向上，Z 向后背）
-  _vZ.crossVectors(_vX, _vY);
-  if (_vZ.lengthSq() < 1e-5) _vZ.set(0, 0, 1);
-  else _vZ.normalize();
-  if (_vZ.z < 0) _vZ.negate();
-  _vX.crossVectors(_vY, _vZ).normalize();
+    let uoStick = null;
+    let uoRing = null;
+    if (includeUo) {
+      uoStick = createExactUoStickMesh();
+      uoStick.group.visible = false;
+      uoRing = new THREE.Mesh(
+        SHARED_GEO.uoRing,
+        new THREE.MeshBasicMaterial({
+          map: getUoRingTexture(),
+          color: '#ff7b1c',
+          transparent: true,
+          opacity: 0.44,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      uoRing.visible = false;
+      group.add(uoStick.group, uoRing);
+    }
 
-  _mat.makeBasis(_vX, _vY, _vZ);
-  _qTorso.setFromRotationMatrix(_mat);
-  avatar.torsoPivot.quaternion.copy(_qTorso);
-  _qInvTorso.copy(_qTorso).invert();
+    return { sideSign, thigh, shin, foot, upper, fore, hand, pen, penGlow, tipTop, tipBot, uoStick, uoRing };
+  };
 
-  if (avatar.head) {
-    avatar.head.rotation.set(0.05, 0, 0);
+  const left = makeSide(-1);
+  const right = makeSide(1);
+
+  let uoSpark = null;
+  if (includeUo) {
+    const spMat = new THREE.SpriteMaterial({
+      map: getUoSparkTexture(),
+      color: '#ffdf88',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    uoSpark = new THREE.Sprite(spMat);
+    uoSpark.visible = false;
+    group.add(uoSpark);
   }
 
-  // 2. 精确解算双臂（上臂 shoulder -> elbow，前臂+荧光棒 elbow -> wrist）
-  const solveArm = (arm, shIdx, elIdx, wrIdx) => {
-    _vA.subVectors(pts[elIdx], pts[shIdx]);
-    if (_vA.lengthSq() > 1e-5) {
-      _vA.normalize().applyQuaternion(_qInvTorso);
-      _qSh.setFromUnitVectors(DOWN, _vA);
-      arm.shoulder.quaternion.copy(_qSh);
-      _qInvSh.copy(_qSh).invert();
-
-      _vB.subVectors(pts[wrIdx], pts[elIdx]);
-      if (_vB.lengthSq() > 1e-5) {
-        _vB.normalize().applyQuaternion(_qInvTorso).applyQuaternion(_qInvSh);
-        arm.elbow.quaternion.setFromUnitVectors(DOWN, _vB);
-      } else {
-        arm.elbow.quaternion.identity();
-      }
-    }
-  };
-  solveArm(avatar.leftArm, 0, 2, 4);
-  solveArm(avatar.rightArm, 1, 3, 5);
-
-  // 3. 精确解算双腿（大腿 hip -> knee，小腿 knee -> foot，1:1 还原宽马步、深蹲贴地斩、交叉步与禅蛇跃起！）
-  const solveLeg = (leg, hipIdx, kneeIdx, footIdx) => {
-    _vA.subVectors(pts[kneeIdx], pts[hipIdx]);
-    if (_vA.lengthSq() > 1e-5) {
-      _vA.normalize();
-      _qHip.setFromUnitVectors(DOWN, _vA);
-      leg.hip.quaternion.copy(_qHip);
-      _qInvHip.copy(_qHip).invert();
-
-      _vB.subVectors(pts[footIdx], pts[kneeIdx]);
-      if (_vB.lengthSq() > 1e-5) {
-        _vB.normalize().applyQuaternion(_qInvHip);
-        leg.knee.quaternion.setFromUnitVectors(DOWN, _vB);
-      } else {
-        leg.knee.quaternion.identity();
-      }
-    }
-  };
-  solveLeg(avatar.leftLeg, 6, 8, 10);
-  solveLeg(avatar.rightLeg, 7, 9, 11);
-
-  const minFootY = Math.min(pts[10].y, pts[11].y);
-  const bodyDrop = Math.max(-0.55, Math.min(0.45, hipMidY - baseHipY));
-  const jumpLift = Math.max(0, minFootY - 0.14);
-
   return {
-    offsetX: Math.max(-0.75, Math.min(0.75, hipMidX)),
-    bodyDrop,
-    jumpLift,
-    lWrist: pts[4].clone(),
-    rWrist: pts[5].clone(),
-    lElbow: pts[2].clone(),
-    rElbow: pts[3].clone(),
-    chestY: chestMidY,
+    group,
+    torso,
+    head,
+    hair,
+    left,
+    right,
+    penMat,
+    penGlowMat,
+    uoSpark,
+    setPenColor(col) {
+      penMat.color.copy(col);
+      penGlowMat.color.copy(col);
+    },
   };
 }
 
 /**
- * 将 1:1 地下艺手腕与前臂矢量同步映射到第一人称双臂（fpRig），让主视角同样清晰看见真实光刃轨迹！
+ * 构建 1:1 MygoLivePractice 大闪 UO 实体棒（原点 y=0 精准位于底部手心握持处，y=+0.02~+0.28 为炽白芯+橙红发光体！）
  */
-export function applyWotageiPoseToFirstPerson(fpRig, poseInfo, dt = 0.016) {
-  if (!fpRig || !poseInfo) return;
-  const eyeY = poseInfo.chestY + 0.16;
-  const alpha = 1 - Math.exp(-26 * dt);
+export function createExactUoStickMesh() {
+  const group = new THREE.Group();
+  const grip = new THREE.Mesh(
+    SHARED_GEO.uoGrip,
+    new THREE.MeshStandardMaterial({ color: '#1e1612', roughness: 0.65, metalness: 0.25 })
+  );
+  grip.position.y = -0.028;
 
-  const mapHand = (fpArm, wrist, elbow, side) => {
-    const tx = Math.max(-0.62, Math.min(0.62, (wrist.x - poseInfo.offsetX) * 0.72));
-    const ty = Math.max(-0.54, Math.min(0.42, (wrist.y - eyeY) * 0.68));
-    const tz = Math.max(-0.68, Math.min(-0.34, -0.46 + wrist.z * 0.65));
+  const coreMat = new THREE.MeshBasicMaterial({ color: '#fff8d6' });
+  const core = new THREE.Mesh(SHARED_GEO.uoCore, coreMat);
+  core.position.y = 0.148;
+
+  const tubeMat = new THREE.MeshBasicMaterial({
+    color: '#ff7308',
+    transparent: true,
+    opacity: 0.88,
+  });
+  const tube = new THREE.Mesh(SHARED_GEO.uoTube, tubeMat);
+  tube.position.y = 0.15;
+
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: '#ff8a1e',
+    transparent: true,
+    opacity: 0.52,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const glow = new THREE.Mesh(SHARED_GEO.uoGlow, glowMat);
+  glow.position.y = 0.155;
+
+  const tipTop = new THREE.Object3D();
+  tipTop.position.set(0, 0.285, 0);
+  const tipBot = new THREE.Object3D();
+  tipBot.position.set(0, 0.04, 0);
+
+  group.add(grip, core, tube, glow, tipTop, tipBot);
+  return { group, coreMat, tubeMat, glowMat, tipTop, tipBot };
+}
+
+/**
+ * 用 1:1 MygoLivePractice 的逐骨连接数学驱动 12 关节地下艺躯体（雷蛇 / 龙矛 / 村正 / 禅蛇）！
+ */
+export function updateExact12JointWotageiRig(rig, moveId, progress01, penColorObj) {
+  if (!rig) return null;
+  const sample = sampleWotageiPoints(moveId, progress01);
+  if (!sample) return null;
+  const { points, hip, chest } = sample;
+
+  rig.group.visible = true;
+  if (penColorObj) rig.setPenColor(penColorObj);
+  if (rig.uoSpark) rig.uoSpark.visible = false;
+
+  // 1. 躯干 + 头部（与 MygoLivePractice ea() 完全一致）
+  placeLimbBetween(rig.torso, hip, chest);
+  _vN.subVectors(chest, hip);
+  if (_vN.lengthSq() < 1e-5) _vN.copy(UP);
+  else _vN.normalize();
+  rig.head.position.copy(chest).addScaledVector(_vN, 0.22);
+  rig.hair.position.copy(chest).addScaledVector(_vN, 0.236);
+  rig.hair.quaternion.setFromUnitVectors(UP, _vN);
+
+  // 2. 双腿 & 双臂 & 顺手腕方向延伸的发光棒（0:LSh 1:RSh 2:LEl 3:REl 4:LWr 5:RWr 6:LHip 7:RHip 8:LKnee 9:RKnee 10:LFoot 11:RFoot）
+  const applySide = (side, shI, elI, wrI, hipI, knI, ftI) => {
+    if (side.uoStick) side.uoStick.group.visible = false;
+    if (side.uoRing) side.uoRing.visible = false;
+    side.pen.visible = true;
+    side.penGlow.visible = true;
+
+    placeLimbBetween(side.thigh, points[hipI], points[knI]);
+    placeLimbBetween(side.shin, points[knI], points[ftI]);
+    side.foot.position.set(points[ftI].x, points[ftI].y - 0.015, points[ftI].z - 0.055);
+    side.foot.rotation.set(0, 0, 0);
+
+    placeLimbBetween(side.upper, points[shI], points[elI]);
+    placeLimbBetween(side.fore, points[elI], points[wrI]);
+    side.hand.position.copy(points[wrI]);
+
+    // 顺前臂 (elbow -> wrist) 自然延伸 36cm 荧光棒（保留 18% 向上融合，挥斩划弧与 MygoLivePractice 质感完全同步！）
+    _vN.subVectors(points[wrI], points[elI]);
+    if (_vN.lengthSq() < 1e-5) _vN.copy(UP);
+    else _vN.normalize();
+    _vN.multiplyScalar(0.84).addScaledVector(UP, 0.16).normalize();
+
+    _vP0.copy(points[wrI]).addScaledVector(_vN, -0.03);
+    _vP1.copy(points[wrI]).addScaledVector(_vN, 0.36);
+    placeLimbBetween(side.pen, _vP0, _vP1);
+    placeLimbBetween(side.penGlow, points[wrI], _vP1);
+    side.tipBot.position.copy(points[wrI]).addScaledVector(_vN, 0.05);
+    side.tipTop.position.copy(_vP1);
+  };
+
+  applySide(rig.left, 0, 2, 4, 6, 8, 10);
+  applySide(rig.right, 1, 3, 5, 7, 9, 11);
+
+  return {
+    hip: hip.clone(),
+    chest: chest.clone(),
+    lElbow: points[2].clone(),
+    rElbow: points[3].clone(),
+    lWrist: points[4].clone(),
+    rWrist: points[5].clone(),
+  };
+}
+
+/**
+ * 1:1 复刻 MygoLivePractice UO グルグル（大闪转圈）到 3D 躯体（玩家 3P 与 全场「宴/空」猴子共用！）：
+ * - 0 ~ 0.40s：双手胸前合拢掰折大闪 + 耀眼金白爆闪火花！
+ * - 0.40s 起：左右手在胸前两侧 (±0.18m, 眼/胸高, 前方 0.30m) 紧握大闪底部，两根炽橙发光管朝中线对倾 (22°锥角)，严格 180° 反相在胸前交替高速滚动 + 橙红残影光轮！
+ */
+export function updateExactUoSpinRig(rig, uoAgeSec, uoPhase, elapsed) {
+  if (!rig) return;
+  rig.group.visible = true;
+
+  // 稳定微蹲站姿 + 轻快弹跳节奏
+  const hop = Math.abs(Math.sin(elapsed * 8.4)) * 0.07;
+  _hip.set(0, 0.92 + hop, 0.02);
+  _chest.set(0, 1.46 + hop, -0.03);
+  placeLimbBetween(rig.torso, _hip, _chest);
+  _vN.subVectors(_chest, _hip).normalize();
+  rig.head.position.copy(_chest).addScaledVector(_vN, 0.22);
+  rig.hair.position.copy(_chest).addScaledVector(_vN, 0.236);
+  rig.hair.quaternion.setFromUnitVectors(UP, _vN);
+
+  const isCracking = uoAgeSec < 0.42;
+  const crackP = Math.min(1, uoAgeSec / 0.42);
+  const cAng = 0.384; // MygoLivePractice 原版 22° 圆锥半角！
+  const cS = Math.sin(cAng);
+  const cC = Math.cos(cAng);
+
+  const updateSide = (side) => {
+    const w = side.sideSign; // -1 左手, +1 右手
+    side.pen.visible = false;
+    side.penGlow.visible = false;
+
+    // 微微张开稳定下盘
+    _vP0.set(w * 0.12, 0.92 + hop, 0.02);
+    _vP1.set(w * 0.18, 0.48 + hop * 0.45, -0.06);
+    _v3.set(w * 0.20, 0.05, 0.0);
+    placeLimbBetween(side.thigh, _vP0, _vP1);
+    placeLimbBetween(side.shin, _vP1, _v3);
+    side.foot.position.set(_v3.x, 0.035, -0.05);
+    side.foot.rotation.set(0, 0, 0);
+
+    _vS.set(w * 0.22, _chest.y - 0.04, _chest.z);
+    if (isCracking) {
+      // 1:1 掰折大闪：双手从 ±0.23m 猛然向中心 0.055m 折压再弹出！
+      const sep = crackP < 0.48 ? 0.23 - 0.175 * (crackP / 0.48) : 0.055 + 0.165 * ((crackP - 0.48) / 0.52);
+      const cy = crackP < 0.48 ? 0.04 + 0.06 * (crackP / 0.48) : 0.10 + 0.20 * ((crackP - 0.48) / 0.52);
+      _vW.set(w * sep, _vS.y + cy, _vS.z - 0.36);
+      _vN.set(-w * 0.62, 0.72, -0.30).normalize();
+    } else {
+      // 1:1 MygoLivePractice 胸前交替滚动：左手相位 uoPhase，右手相位 uoPhase + π，手腕画半径 10.5cm 紧圆，发光管指向中线交错滚转！
+      const uA = uoPhase + (w > 0 ? Math.PI : 0);
+      const uR = 0.105;
+      _vW.set(w * 0.18, _vS.y + 0.36 + Math.cos(uA) * uR, _vS.z - 0.30 - Math.sin(uA) * uR);
+      _vN.set(-w * cC, Math.cos(uA) * cS, -Math.sin(uA) * cS).normalize();
+    }
+
+    _vPole.set(w * 0.7, -1.0, 0.25);
+    solveTwoBoneIK(_vS, _vW, 0.34, 0.33, _vPole, _vE, _v3);
+    placeLimbBetween(side.upper, _vS, _vE);
+    placeLimbBetween(side.fore, _vE, _v3);
+    side.hand.position.copy(_v3);
+
+    if (side.uoStick) {
+      side.uoStick.group.visible = true;
+      side.uoStick.group.position.copy(_v3);
+      side.uoStick.group.quaternion.setFromUnitVectors(UP, _vN);
+      const fl = 0.88 + 0.12 * Math.sin(elapsed * 42 + w);
+      side.uoStick.glowMat.opacity = (isCracking ? 0.32 + crackP * 0.4 : 0.58) * fl;
+
+      side.tipBot.position.copy(_v3).addScaledVector(_vN, 0.04);
+      side.tipTop.position.copy(_v3).addScaledVector(_vN, 0.285);
+    }
+
+    if (side.uoRing) {
+      side.uoRing.visible = !isCracking;
+      if (!isCracking) {
+        side.uoRing.position.copy(_v3).addScaledVector(_vN, 0.14);
+        side.uoRing.rotation.set(0, 0, -w * Math.PI * 0.5);
+        side.uoRing.material.opacity = 0.36 + 0.12 * Math.sin(elapsed * 26 + w);
+      }
+    }
+  };
+
+  updateSide(rig.left);
+  updateSide(rig.right);
+
+  if (rig.uoSpark) {
+    const showSp = isCracking && crackP >= 0.42 && crackP <= 0.88;
+    rig.uoSpark.visible = showSp;
+    if (showSp) {
+      const sf = 1 - (crackP - 0.42) / 0.46;
+      const sc = 0.36 + (1 - sf) * 0.52;
+      rig.uoSpark.position.set(0, _chest.y + 0.16, _chest.z - 0.42);
+      rig.uoSpark.scale.set(sc, sc, 1);
+      rig.uoSpark.material.opacity = Math.min(1, sf * 1.15);
+    }
+  }
+}
+
+/**
+ * 第一人称视角（主観）1:1 MygoLivePractice 胸前交替滚动 UO 转圈！
+ * 左右手分别在画面两侧紧握大闪底部，两根炽白-橙红发光管朝中央横指、在眼前 180° 反相交替滚转 + 橙光残影轮！
+ */
+export function applyExactUoSpinToFirstPerson(fpRig, uoAgeSec, uoPhase, dt = 0.016) {
+  if (!fpRig) return;
+  const isCracking = uoAgeSec < 0.40;
+  const crackP = Math.min(1, uoAgeSec / 0.40);
+  const cAng = 0.384;
+  const cS = Math.sin(cAng);
+  const cC = Math.cos(cAng);
+  const alpha = 1 - Math.exp(-32 * dt);
+
+  const applyFpHand = (fpArm, w) => {
+    let tx, ty, tz;
+    if (isCracking) {
+      const sep = crackP < 0.48 ? 0.24 - 0.17 * (crackP / 0.48) : 0.07 + 0.15 * ((crackP - 0.48) / 0.52);
+      tx = w * sep;
+      ty = -0.18 + crackP * 0.12;
+      tz = -0.44;
+      _vN.set(-w * 0.62, 0.72, -0.30).normalize();
+    } else {
+      const uA = uoPhase + (w > 0 ? Math.PI : 0);
+      const uR = 0.088;
+      tx = w * 0.21;
+      ty = -0.08 + Math.cos(uA) * uR;
+      tz = -0.43 - Math.sin(uA) * uR;
+      _vN.set(-w * cC, Math.cos(uA) * cS, -Math.sin(uA) * cS).normalize();
+    }
+
     fpArm.group.position.x += (tx - fpArm.group.position.x) * alpha;
     fpArm.group.position.y += (ty - fpArm.group.position.y) * alpha;
     fpArm.group.position.z += (tz - fpArm.group.position.z) * alpha;
 
-    const dx = wrist.x - elbow.x;
-    const dy = wrist.y - elbow.y;
-    const rx = Math.max(-1.1, Math.min(1.4, dy * 2.2));
-    const rz = Math.max(-1.5, Math.min(1.5, -dx * 2.5 + side * 0.12));
-    fpArm.group.rotation.x += (rx - fpArm.group.rotation.x) * alpha;
-    fpArm.group.rotation.y += (0 - fpArm.group.rotation.y) * alpha;
-    fpArm.group.rotation.z += (rz - fpArm.group.rotation.z) * alpha;
-    fpArm.wrist.rotation.x += (-0.35 - fpArm.wrist.rotation.x) * alpha;
-    fpArm.wrist.rotation.z += (-dx * 0.85 - fpArm.wrist.rotation.z) * alpha;
+    // 手臂根部归零旋转，直接用精确四元数将握在底部的大闪指向 N（发光管向画面中央横指交错滚动！）
+    fpArm.group.rotation.set(0, 0, 0);
+    fpArm.wrist.quaternion.setFromUnitVectors(UP, _vN);
   };
 
-  mapHand(fpRig.left, poseInfo.lWrist, poseInfo.lElbow, -1);
-  mapHand(fpRig.right, poseInfo.rWrist, poseInfo.rElbow, 1);
+  applyFpHand(fpRig.left, -1);
+  applyFpHand(fpRig.right, 1);
+}
+
+/**
+ * 第一人称视角（主観）同步 1:1 地下艺双臂与荧光棒精确光刃方向！
+ */
+export function applyWotageiPoseToFirstPerson(fpRig, poseInfo, dt = 0.016) {
+  if (!fpRig || !poseInfo) return;
+  const eyeY = poseInfo.chest.y + 0.18;
+  const alpha = 1 - Math.exp(-28 * dt);
+
+  const mapHand = (fpArm, wrist, elbow) => {
+    const tx = Math.max(-0.58, Math.min(0.58, (wrist.x - poseInfo.chest.x) * 0.78));
+    const ty = Math.max(-0.48, Math.min(0.42, (wrist.y - eyeY) * 0.74));
+    const tz = Math.max(-0.62, Math.min(-0.34, -0.44 + (wrist.z - poseInfo.chest.z) * 0.75));
+    fpArm.group.position.x += (tx - fpArm.group.position.x) * alpha;
+    fpArm.group.position.y += (ty - fpArm.group.position.y) * alpha;
+    fpArm.group.position.z += (tz - fpArm.group.position.z) * alpha;
+
+    fpArm.group.rotation.set(0, 0, 0);
+    _vN.subVectors(wrist, elbow);
+    if (_vN.lengthSq() < 1e-5) _vN.copy(UP);
+    else _vN.normalize();
+    _vN.multiplyScalar(0.84).addScaledVector(UP, 0.16).normalize();
+    fpArm.wrist.quaternion.setFromUnitVectors(UP, _vN);
+  };
+
+  mapHand(fpRig.left, poseInfo.lWrist, poseInfo.lElbow);
+  mapHand(fpRig.right, poseInfo.rWrist, poseInfo.rElbow);
 }

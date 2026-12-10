@@ -55,10 +55,6 @@ export default function LiveHUD({
   audioSourcePref,
   onSwitchAudioSource,
   onLiveTapBpm,
-  dockOnStage,
-  onToggleDockOnStage,
-  stageScreenInteract,
-  onToggleStageScreenInteract,
   uoSpinActive,
   onUoSpin,
   onAddCirclePeople,
@@ -130,7 +126,7 @@ export default function LiveHUD({
 }) {
   const [immersive, setImmersive] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [showDrawerPrefs, setShowDrawerPrefs] = useState(false);
+  const [drawerTab, setDrawerTab] = useState('cheer_ochi'); // 'cheer_ochi' | 'wotagei' | 'floor_wild' | 'prefs'
   const [compactControls, setCompactControls] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [bokehOn, setBokehOn] = useState(false);
@@ -779,18 +775,13 @@ export default function LiveHUD({
                   </div>
                 )}
 
-                {/* 官方真原唱 / B站MV 悬浮小屏坞（支持一键「投大屏」60fps 精准贴合 3D 舞台 LED 屏，或收回左上角 / 仅听原声！） */}
+                {/* 官方真原唱 / B站MV 左上紧凑播放坞（支持原生 WebGL 标签页捕获直贴 3D 舞台大屏，零抖动不挡 3D 偶像！） */}
                 {stageDockSource ? (
                   <StageMediaDock
                     activeSource={stageDockSource}
                     onSwitchAudioSource={onSwitchAudioSource}
                     onTapBpm={onLiveTapBpm}
-                    dockOnStage={dockOnStage}
-                    onToggleDockOnStage={onToggleDockOnStage}
-                    stageScreenInteract={stageScreenInteract}
-                    onToggleStageScreenInteract={onToggleStageScreenInteract}
-                    showStageIdols={showStageIdols}
-                    onToggleStageIdols={onToggleStageIdols}
+                    onStartTabCapture={onStartTabCapture}
                     compactMobile={typeof window !== 'undefined' && window.innerWidth <= 768}
                   />
                 ) : (currentSong?.bvid || currentSong?.neteaseId) && !tabCaptureActive ? (
@@ -1198,129 +1189,136 @@ export default function LiveHUD({
               {/* 右下角：极简核心盘（JUMP / MOSH / HARDCORE / SURF / DIVE）+ 动态连携/杆位情景条 + 完整动作抽屉 */}
               <div className="hud-bottom-right">
                 {drawerOpen && (
-                  <div className="motion-drawer scroll-thin" style={{ maxHeight: 330 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <strong style={{ fontSize: 13, color: '#fbcfe8' }}>✦ 精选打Call・ヲタ芸・开圈死墙动作库 (27)</strong>
-                      <button className="btn btn-sm" onClick={() => setDrawerOpen(false)}>
-                        关闭
+                  <div className="motion-drawer scroll-thin" onPointerDown={(e) => e.stopPropagation()}>
+                    {/* 顶部标题栏 */}
+                    <div className="motion-drawer-head">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span className="motion-drawer-title">✦ 动作指令盘</span>
+                        <span className="motion-drawer-badge">25 招式</span>
+                      </div>
+                      <button className="motion-drawer-close" onClick={() => setDrawerOpen(false)} title="收起动作面板">
+                        <X size={13} /> 收起
                       </button>
                     </div>
 
-                    {/* 3 大动作分类（01 王道应援支持点击保持、再点取消！） */}
-                    {MOTION_CATEGORIES.map((cat) => (
-                      <div key={cat.id} style={{ marginBottom: 11 }}>
-                        <div style={{ fontSize: 11, fontWeight: 800, color: '#f472b6', marginBottom: 5 }}>
-                          {cat.title}
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 5 }}>
-                          {cat.items.map((item) => {
-                            const lockedFloor = item.requiresFloor && !area.isFloor;
-                            const isBannedRegulated = item.requiresUnrestricted && !config.unrestricted;
-                            const locked = lockedFloor;
-                            const isSustainedActive = item.sustain && sustainedMotion === item.id;
-                            return (
-                              <button
-                                key={item.id}
-                                className={`btn btn-sm ${isSustainedActive ? 'btn-active' : ''}`}
-                                disabled={locked}
-                                style={{
-                                  justifyContent: 'space-between',
-                                  padding: '6px 8px',
-                                  borderColor: isSustainedActive ? '#4ade80' : isBannedRegulated ? 'rgba(239, 68, 68, 0.65)' : undefined,
-                                  background: isSustainedActive ? 'rgba(34, 197, 94, 0.22)' : undefined,
-                                }}
-                                onClick={() => {
-                                  onAction(item);
-                                  if (!item.sustain) setDrawerOpen(false);
-                                }}
-                                title={
-                                  lockedFloor
-                                    ? '看台坐席禁止内场地面动作'
-                                    : isBannedRegulated
-                                    ? `${item.label}（规制场违规动作！强行触发将被黑衣安保抓捕架出场！）`
-                                    : item.sustain
-                                    ? `${item.label}（点击持续保持，再次点击取消）`
-                                    : `${item.label} (${item.sub})`
-                                }
-                              >
-                                <span style={{ textAlign: 'left', minWidth: 0 }}>
-                                  <div style={{ fontWeight: 800, fontSize: 11.5 }}>{item.label}</div>
-                                  <div style={{ fontSize: 9.5, color: isBannedRegulated ? '#fca5a5' : '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                    {isBannedRegulated ? '⚠ 规制违规(安保抓捕)' : item.sub}
-                                  </div>
-                                </span>
-                                {locked ? (
-                                  <Lock size={11} />
-                                ) : isSustainedActive ? (
-                                  <span style={{ fontSize: 9.5, fontWeight: 900, color: '#4ade80', whiteSpace: 'nowrap' }}>保持中</span>
-                                ) : isBannedRegulated ? (
-                                  <span style={{ fontSize: 9.5, fontWeight: 900, color: '#f87171', whiteSpace: 'nowrap' }}>🛡违规</span>
-                                ) : (
-                                  <span style={{ fontSize: 10, color: '#facc15' }}>+{item.points}</span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-
-                    {/* Category: 人群生态与进程 */}
-                    <div style={{ marginBottom: 10, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-                      <div style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', marginBottom: 6 }}>
-                        05｜人群自主生态与进程
-                      </div>
-                      <div className="pill-row">
+                    {/* 分类胶囊标签页：零杂乱、一秒直达！ */}
+                    <div className="motion-drawer-tabs">
+                      {MOTION_CATEGORIES.map((cat) => (
                         <button
-                          className={`btn btn-sm ${crowdPrefs.autoNpcEnabled ? 'btn-active' : ''}`}
-                          onClick={() => onUpdateCrowdPrefs({ autoNpcEnabled: !crowdPrefs.autoNpcEnabled })}
+                          key={cat.id}
+                          className={`motion-tab-btn ${drawerTab === cat.id ? 'active' : ''}`}
+                          style={drawerTab === cat.id ? { borderColor: cat.accent, color: '#fff', background: `${cat.accent}28` } : undefined}
+                          onClick={() => setDrawerTab(cat.id)}
                         >
-                          周围自主行动 {crowdPrefs.autoNpcEnabled ? 'ON' : 'OFF'}
+                          {cat.tabLabel}
                         </button>
-                        <button
-                          className={`btn btn-sm ${crowdPrefs.autoLiftEnabled ? 'btn-active' : ''}`}
-                          onClick={() => onUpdateCrowdPrefs({ autoLiftEnabled: !crowdPrefs.autoLiftEnabled })}
-                        >
-                          自主托举 {crowdPrefs.autoLiftEnabled ? 'ON' : 'OFF'}
-                        </button>
-                        <button
-                          className="btn btn-sm"
-                          onClick={() => {
-                            setDrawerOpen(false);
-                            onSkipSong();
-                          }}
-                          disabled={songIndex >= totalSongs - 1}
-                        >
-                          下一首
-                        </button>
-                      </div>
-                      <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 6 }}>
-                        提示：长按跳跃＝蓄力玛赛/栏杆跳；看台坐席会自动限制部分地面整活动作。
-                      </div>
+                      ))}
+                      <button
+                        className={`motion-tab-btn ${drawerTab === 'prefs' ? 'active' : ''}`}
+                        style={drawerTab === 'prefs' ? { borderColor: '#c084fc', color: '#fff', background: 'rgba(192,132,252,0.22)' } : undefined}
+                        onClick={() => setDrawerTab('prefs')}
+                      >
+                        ⚙ 微调
+                      </button>
                     </div>
 
-                    {/* 可折叠：操作与显示微调（身高/灵敏度/晃动/观众密度 + 底部快捷键DIY） */}
-                    <div style={{ paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-                      <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-                        <button
-                          className="btn btn-sm"
-                          style={{ flex: 1, justifyContent: 'space-between' }}
-                          onClick={() => setShowDrawerPrefs((v) => !v)}
-                        >
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                            <Sliders size={12} /> 操作与显示微调
-                          </span>
-                          <span>{showDrawerPrefs ? '▴' : '▾'}</span>
-                        </button>
-                        <button className="btn btn-sm" onClick={() => setCompactControls((v) => !v)}>
-                          表示：{compactControls ? '精简' : '全按钮'}
-                        </button>
-                      </div>
+                    {/* 当前选中的动作分类卡片网格（严格 minmax(0,1fr) 等宽整齐排版，绝不遮挡文字！） */}
+                    {drawerTab !== 'prefs' ? (
+                      (() => {
+                        const activeCat = MOTION_CATEGORIES.find((c) => c.id === drawerTab) || MOTION_CATEGORIES[0];
+                        return (
+                          <div className="motion-drawer-body scroll-thin">
+                            <div className="motion-cat-subtitle" style={{ color: activeCat.accent }}>
+                              {activeCat.title}
+                            </div>
+                            <div className="motion-card-grid">
+                              {activeCat.items.map((item) => {
+                                const lockedFloor = item.requiresFloor && !area.isFloor;
+                                const isBannedRegulated = item.requiresUnrestricted && !config.unrestricted;
+                                const locked = lockedFloor;
+                                const isSustainedActive = item.sustain && sustainedMotion === item.id;
+                                return (
+                                  <button
+                                    key={item.id}
+                                    className={`motion-card ${isSustainedActive ? 'is-active' : ''} ${isBannedRegulated ? 'is-regulated-warn' : ''}`}
+                                    disabled={locked}
+                                    style={{ '--card-accent': activeCat.accent }}
+                                    onClick={() => {
+                                      onAction(item);
+                                      if (!item.sustain) setDrawerOpen(false);
+                                    }}
+                                    title={
+                                      lockedFloor
+                                        ? '看台坐席禁止内场地面动作'
+                                        : isBannedRegulated
+                                        ? `${item.label}（规制场违规！触发将被黑衣安保架出场）`
+                                        : item.sustain
+                                        ? `${item.label}：${item.sub}（点击保持，再点取消）`
+                                        : `${item.label}：${item.sub}`
+                                    }
+                                  >
+                                    <div className="motion-card-top">
+                                      <span className="motion-card-name">{item.label}</span>
+                                      {locked ? (
+                                        <span className="motion-card-tag tag-lock"><Lock size={10} /></span>
+                                      ) : isSustainedActive ? (
+                                        <span className="motion-card-tag tag-hold">保持中</span>
+                                      ) : isBannedRegulated ? (
+                                        <span className="motion-card-tag tag-warn">🛡违规</span>
+                                      ) : (
+                                        <span className="motion-card-tag tag-pts">+{item.points}</span>
+                                      )}
+                                    </div>
+                                    <div className="motion-card-sub">
+                                      {isBannedRegulated ? '⚠ 规制场违规 · 安保抓捕' : item.sub}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      /* 现场生态与操作微调独立分页 */
+                      <div className="motion-drawer-body scroll-thin" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div className="motion-cat-subtitle" style={{ color: '#38bdf8' }}>
+                          人群自主生态与曲目控制
+                        </div>
+                        <div className="pill-row">
+                          <button
+                            className={`btn btn-sm ${crowdPrefs.autoNpcEnabled ? 'btn-active' : ''}`}
+                            onClick={() => onUpdateCrowdPrefs({ autoNpcEnabled: !crowdPrefs.autoNpcEnabled })}
+                          >
+                            周围自主行动 {crowdPrefs.autoNpcEnabled ? 'ON' : 'OFF'}
+                          </button>
+                          <button
+                            className={`btn btn-sm ${crowdPrefs.autoLiftEnabled ? 'btn-active' : ''}`}
+                            onClick={() => onUpdateCrowdPrefs({ autoLiftEnabled: !crowdPrefs.autoLiftEnabled })}
+                          >
+                            自主托举 {crowdPrefs.autoLiftEnabled ? 'ON' : 'OFF'}
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setDrawerOpen(false);
+                              onSkipSong();
+                            }}
+                            disabled={songIndex >= totalSongs - 1}
+                          >
+                            下一首
+                          </button>
+                          <button className="btn btn-sm" onClick={() => setCompactControls((v) => !v)}>
+                            按键：{compactControls ? '精简' : '全显'}
+                          </button>
+                        </div>
 
-                      {showDrawerPrefs && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 11, color: '#cbd5e1' }}>
+                        <div className="motion-cat-subtitle" style={{ color: '#c084fc', marginTop: 2 }}>
+                          视角・手感・观众密度微调
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 11.5, color: '#cbd5e1' }}>
                           <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ width: 78 }}>主观身高</span>
+                            <span style={{ width: 68 }}>主观身高</span>
                             <input
                               type="range"
                               min="-0.3"
@@ -1330,10 +1328,10 @@ export default function LiveHUD({
                               onChange={(e) => onUpdateControlPrefs({ heightOffset: Number(e.target.value) })}
                               style={{ flex: 1, accentColor: '#ec4899' }}
                             />
-                            <span>{controlPrefs.heightOffset.toFixed(2)}m</span>
+                            <span style={{ width: 42, textAlign: 'right' }}>{controlPrefs.heightOffset.toFixed(2)}m</span>
                           </label>
                           <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ width: 78 }}>视角灵敏度</span>
+                            <span style={{ width: 68 }}>转头灵敏</span>
                             <input
                               type="range"
                               min="0.5"
@@ -1343,10 +1341,10 @@ export default function LiveHUD({
                               onChange={(e) => onUpdateControlPrefs({ sensitivity: Number(e.target.value) })}
                               style={{ flex: 1, accentColor: '#ec4899' }}
                             />
-                            <span>{controlPrefs.sensitivity.toFixed(1)}x</span>
+                            <span style={{ width: 42, textAlign: 'right' }}>{controlPrefs.sensitivity.toFixed(1)}x</span>
                           </label>
                           <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ width: 78 }}>镜头晃动</span>
+                            <span style={{ width: 68 }}>镜头晃动</span>
                             <input
                               type="range"
                               min="0"
@@ -1356,10 +1354,10 @@ export default function LiveHUD({
                               onChange={(e) => onUpdateControlPrefs({ shake: Number(e.target.value) })}
                               style={{ flex: 1, accentColor: '#ec4899' }}
                             />
-                            <span>{controlPrefs.shake.toFixed(1)}x</span>
+                            <span style={{ width: 42, textAlign: 'right' }}>{controlPrefs.shake.toFixed(1)}x</span>
                           </label>
                           <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ width: 78 }}>观众密度</span>
+                            <span style={{ width: 68 }}>观众密度</span>
                             <input
                               type="range"
                               min="0.3"
@@ -1369,15 +1367,15 @@ export default function LiveHUD({
                               onChange={(e) => onUpdateCrowdPrefs({ density: Number(e.target.value) })}
                               style={{ flex: 1, accentColor: '#38bdf8' }}
                             />
-                            <span>{Math.round(crowdPrefs.density * 100)}%</span>
+                            <span style={{ width: 42, textAlign: 'right' }}>{Math.round(crowdPrefs.density * 100)}%</span>
                           </label>
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 4 }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 2 }}>
                             <label>
                               快捷键 1
                               <select
                                 value={controlPrefs.shortcut1}
                                 onChange={(e) => onUpdateControlPrefs({ shortcut1: e.target.value })}
-                                style={{ width: '100%', marginTop: 3, background: '#111326', color: '#fff', border: '1px solid #334155', borderRadius: 6, padding: 4 }}
+                                style={{ width: '100%', marginTop: 3, background: '#111326', color: '#fff', border: '1px solid #334155', borderRadius: 6, padding: 5 }}
                               >
                                 {SHORTCUT_OPTIONS.map((o) => (
                                   <option key={o.id} value={o.id}>{o.label}</option>
@@ -1389,7 +1387,7 @@ export default function LiveHUD({
                               <select
                                 value={controlPrefs.shortcut2}
                                 onChange={(e) => onUpdateControlPrefs({ shortcut2: e.target.value })}
-                                style={{ width: '100%', marginTop: 3, background: '#111326', color: '#fff', border: '1px solid #334155', borderRadius: 6, padding: 4 }}
+                                style={{ width: '100%', marginTop: 3, background: '#111326', color: '#fff', border: '1px solid #334155', borderRadius: 6, padding: 5 }}
                               >
                                 {SHORTCUT_OPTIONS.map((o) => (
                                   <option key={o.id} value={o.id}>{o.label}</option>
@@ -1398,8 +1396,8 @@ export default function LiveHUD({
                             </label>
                           </div>
                         </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

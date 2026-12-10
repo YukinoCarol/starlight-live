@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { HARDCORE_MOVES, evaluateHardcorePose } from './HardcoreMoshChoreographer';
-import { applyWotageiPoseToAvatar, WOTAGEI_1TO1_IDS } from './WotageiPosePlayer';
+import {
+  WOTAGEI_1TO1_IDS,
+  createExact12JointRig,
+  updateExact12JointWotageiRig,
+  updateExactUoSpinRig,
+} from './WotageiPosePlayer';
 
 function createNpcShirtTexture(bgHex, title, subtitle, textColor = '#ffffff', borderColor = null) {
   const canvas = document.createElement('canvas');
@@ -93,6 +98,9 @@ function buildHeroFan({
   const shirtPlain = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.7 });
   const shirtBack = shirtTex ? new THREE.MeshStandardMaterial({ map: shirtTex, roughness: 0.65 }) : shirtPlain;
 
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
   // 带髋/膝枢轴的关节双腿（供ハーコーピット回旋踢 / 2-Step / 骑马战骑乘动态！）
   const buildLeg = (side) => {
     const hip = new THREE.Group();
@@ -110,7 +118,7 @@ function buildHeroFan({
     shoe.position.set(0, -0.40, -0.03);
     knee.add(calf, shoe);
     hip.add(thigh, knee);
-    root.add(hip);
+    bodyGroup.add(hip);
     return { hip, knee };
   };
   const leftLeg = buildLeg(-1);
@@ -118,7 +126,7 @@ function buildHeroFan({
 
   const torsoPivot = new THREE.Group();
   torsoPivot.position.y = 0.84;
-  root.add(torsoPivot);
+  bodyGroup.add(torsoPivot);
 
   // 角色身份完全通过衣服前胸+后背大字印花与制服帽清晰区分（不再在头顶挂悬浮标签，彻底保持 3D 现场画面清爽！）
   const torsoMats = [shirtPlain, shirtPlain, shirtPlain, shirtPlain, shirtBack, shirtBack];
@@ -236,11 +244,28 @@ function buildHeroFan({
   const leftArm = buildArm(-1, !isStaff && !isGripper && !isBareHand);
   const rightArm = buildArm(1, !isStaff && !isGripper && !isBareHand && (isDualStickRole || Math.random() < 0.45));
 
-  // 不在人物头顶悬浮文字牌，全部通过衣服前胸/后背大字印花（前管 / 壁子 / 猴 / 安保 SECURITY）与黑衣大檐帽直观区分！
+  // 为「宴/空」猴子与跑圈厄介装配 1:1 MygoLivePractice 逐骨 12 关节躯体 + 胸前底握双大闪 UO 光轮！
+  let exactRig = null;
+  if (isDualStickRole) {
+    exactRig = createExact12JointRig({
+      shirtColor,
+      pantsColor: '#141622',
+      skinColor: '#f2ccb7',
+      hairColor,
+      shoeColor: '#e2e8f0',
+      penColor: penlightColor,
+      includeUo: true,
+    });
+    root.add(exactRig.group);
+  }
+
+  // 不在人物头顶悬浮文字牌，全部通过衣服前胸/后背大字印花（前管 / 壁子 / 宴 / 空 / 安保 SECURITY）与黑衣大檐帽直观区分！
   const tagSprite = null;
 
   return {
     root,
+    bodyGroup,
+    exactRig,
     torsoPivot,
     head,
     leftArm,
@@ -261,6 +286,11 @@ function buildHeroFan({
     velZ: 0,
     stumbleTimer: 0,
     stumbleDir: 1,
+    hitStunTimer: 0,
+    hitRecoilDirX: 0,
+    hitRecoilDirZ: 1,
+    fallTimer: 0,
+    fallStartY: 0,
     brawlTimer: 0,
     brawlTargetX: 0,
     brawlTargetZ: 0,
@@ -319,6 +349,15 @@ export class CrowdSystem {
     this.circleWotageiDur = 4.0;
     this.circleWotageiStartMs = 0;
     this.crowdUoSpinTimer = 0; // 玩家开大闪转圈后，后区「宴/空」厄介(猴子)跟随全员开双大闪在胸前交替滚转！
+    this.crowdUoSpinStartMs = 0;
+    this.liftWallBumpCount = 0; // 玩家起飞底座撞壁子计数（第1次拦截警告，不按 B 再硬顶第2次直接被壁子肘翻坠落！）
+    this.liftWallBumpCd = 0;
+    this.liftWallBumpResetTimer = 0;
+    this.supporterElbowTimer = 0; // 玩家起飞时按 B 指挥底座开肘冲锋动画计时
+    this.wodPlayerClashCd = 0;
+    this.wodSparkTimer = 0;
+    this.npcLiftFallCd = 0;
+    this.onMoshBodyCheck = null; // ({ pushX, pushZ, pos, kind }) 死墙/莫什中心人撞人真实冲击反馈！
 
     // 专属动态角色池：黑衣大檐帽安保 / 壁子人墙 / 后区猴子军团
     this.securityGuards = [];
@@ -331,9 +370,9 @@ export class CrowdSystem {
     // 2) 玩家摸最前杆触发前管/壁子打架开肘冷却
     this.playerRailBrawlCooldown = 0;
     this.playerKabekoBlockCooldown = 0;
-    // 3) 后区猴子成群冲击最前管理 & 互相肘击事件状态机
+    // 3) 后区猴子成群冲击最前管理 & 互相肘击事件状态机（不无脑高频乱冲，仅在压缩/冲浪/起飞往前冲排或手动触发时引爆！）
     this.monkeyRaid = null; // { phase: 'charge'|'clash'|'retreat', timer, raiders: [], targetX, clashSparkTimer }
-    this.monkeyRaidCooldown = 6.5;
+    this.monkeyRaidCooldown = 26.0;
 
     // 自主狂热事件（多组同时进行！）
     this.autoEvent = null;
@@ -650,6 +689,15 @@ export class CrowdSystem {
         moveTimer: 0,
         moveDur: 2.0,
         seed: h * 1.7,
+        curX: 0,
+        curZ: pitCenterZ,
+        knockX: 0,
+        knockZ: 0,
+        velX: 0,
+        velZ: 0,
+        hitStun: 0,
+        hitDirX: 0,
+        hitDirZ: 1,
       });
     }
 
@@ -877,17 +925,75 @@ export class CrowdSystem {
     this.circleWotageiStartMs = performance.now();
   }
 
-  // 玩家按住 T 开大闪转圈时，引爆全场「宴 / 空」厄介（猴子）与周围观众集体掰亮双大闪，在胸前高速交替滚转！
-  triggerCrowdUoSpin(duration = 6.5) {
+  // 玩家按住 T 开大闪转圈时，引爆全场「宴 / 空」厄介（猴子）与周围观众集体掰亮双大闪，1:1 在胸前握底交替滚转！
+  triggerCrowdUoSpin(duration = 7.5) {
+    if (this.crowdUoSpinTimer <= 0.05) {
+      this.crowdUoSpinStartMs = performance.now();
+    }
     this.crowdUoSpinTimer = Math.max(this.crowdUoSpinTimer, duration);
     const activeCount = Math.floor(this.maxCount * this.density);
-    for (let k = 0; k < Math.min(90, activeCount); k++) {
+    for (let k = 0; k < Math.min(150, activeCount); k++) {
       const rIdx = Math.floor(Math.random() * activeCount);
       if (this.instMeta[rIdx] && !this.instMeta[rIdx].onStand) {
         this.instMeta[rIdx].uoTimer = Math.max(this.instMeta[rIdx].uoTimer, duration);
       }
     }
-    this.onCrowdEventLabel?.('🔥 全场「宴 / 空」厄介跟随开大闪 UO！胸前双棒高速交替滚转中！！');
+    this.onCrowdEventLabel?.('🔥 全场「宴 / 空」厄介跟随掰亮双大闪 UO！胸前炽橙光轮高速交替滚转中！！');
+  }
+
+  // 玩家在ハーコーピット/莫什出拳/回旋踢/重拳砸地时，执行真实人与人碰撞打击判定！
+  applyMoshPitStrike(playerPos, moveId, range = 2.25) {
+    if (!this.venue || !playerPos) return { hitCount: 0, hitPos: null };
+    let hitCount = 0;
+    let firstHitPos = null;
+    const isHeavy = moveId === 'hc_floorpunch' || moveId === 'hc_spinkick';
+    const power = isHeavy ? 7.2 : 5.2;
+
+    // 1. 判定命中场内打拳 NPC（hardcoreNpcs）
+    for (const npc of this.hardcoreNpcs) {
+      if (!npc.active) continue;
+      const dx = npc.curX - playerPos.x;
+      const dz = npc.curZ - playerPos.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= range && d > 0.01) {
+        const nx = dx / d;
+        const nz = dz / d;
+        npc.velX += nx * power;
+        npc.velZ += nz * power;
+        npc.hitStun = isHeavy ? 0.85 : 0.58;
+        npc.hitDirX = nx;
+        npc.hitDirZ = nz;
+        hitCount++;
+        const cPos = { x: (playerPos.x + npc.curX) * 0.5, y: 1.18, z: (playerPos.z + npc.curZ) * 0.5 };
+        if (!firstHitPos) firstHitPos = cPos;
+        this.onCrowdClashPos?.(cPos, isHeavy ? '#facc15' : '#f43f5e');
+      }
+    }
+
+    // 2. 判定命中圈边围观/莫什中的 heroFans
+    for (const fan of this.heroFans) {
+      if (!fan.root.visible || fan.role === 'staff' || fan.role === 'security') continue;
+      const dx = fan.curX - playerPos.x;
+      const dz = fan.curZ - playerPos.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= range && d > 0.01) {
+        const nx = dx / d;
+        const nz = dz / d;
+        fan.velX += nx * (power * 0.88);
+        fan.velZ += nz * (power * 0.88);
+        fan.hitStunTimer = isHeavy ? 0.82 : 0.55;
+        fan.hitRecoilDirX = nx;
+        fan.hitRecoilDirZ = nz;
+        fan.stumbleTimer = Math.max(fan.stumbleTimer, 0.72);
+        fan.stumbleDir = nx >= 0 ? 1 : -1;
+        hitCount++;
+        const cPos = { x: (playerPos.x + fan.curX) * 0.5, y: 1.15, z: (playerPos.z + fan.curZ) * 0.5 };
+        if (!firstHitPos) firstHitPos = cPos;
+        this.onCrowdClashPos?.(cPos, isHeavy ? '#facc15' : '#fb923c');
+      }
+    }
+
+    return { hitCount, hitPos: firstHitPos };
   }
 
   setMode(mode, duration = 9.0) {
@@ -964,17 +1070,40 @@ export class CrowdSystem {
     this.resLookTimer = 4.8;
   }
 
-  // 实体人群碰撞阻挡：正常走位时人群会真实挡路产生阻力；开肘冲刺期间可强行挤开人群！
-  resolvePlayerCollision(playerPos, isElbowBurst = false, area = null, playerEnteredAtFrontRail = false, playerEntryRailX = 0) {
-    if (!this.venue || !area || !area.isFloor) return { blocked: false, hitCount: 0 };
-    if (this.crowdMode === 'hardcore_pit') return { blocked: false, hitCount: 0 };
+  // 实体人群碰撞阻挡：正常走位 & 起飞(lift)底座都会被壁子/前管实体拦截！开肘(B)期间由底座/玩家强行劈开！
+  resolvePlayerCollision(
+    playerPos,
+    isElbowBurst = false,
+    area = null,
+    playerEnteredAtFrontRail = false,
+    playerEntryRailX = 0,
+    isPlayerLifting = false,
+    dt = 0.016
+  ) {
+    if (!this.venue || !area || !area.isFloor) return { blocked: false, hitCount: 0, liftToppled: false };
+    if (this.crowdMode === 'hardcore_pit') return { blocked: false, hitCount: 0, liftToppled: false };
 
-    const onOwnEntryRailSpot = playerEnteredAtFrontRail && Math.abs(playerPos.x - playerEntryRailX) <= 1.45;
-    const minDist = isElbowBurst ? 0.44 : 0.66;
+    const onOwnEntryRailSpot = !isPlayerLifting && playerEnteredAtFrontRail && Math.abs(playerPos.x - playerEntryRailX) <= 1.45;
+    // 起飞底座有 2 人并排扛肩，碰撞体积略宽，绝不能随意穿透壁子！
+    const minDist = isElbowBurst ? 0.44 : isPlayerLifting ? 0.88 : 0.66;
     const minDistSq = minDist * minDist;
     const halfW = this.venue.floorWidth * 0.45;
     const [zMin, zMax] = area.zRange;
     let hitCount = 0;
+    let liftBlockedByWall = false;
+    let liftToppled = false;
+
+    if (isElbowBurst && isPlayerLifting) {
+      this.liftWallBumpCount = 0;
+      this.liftWallBumpCd = 0;
+      this.liftWallBumpResetTimer = 0;
+      this.supporterElbowTimer = Math.max(this.supporterElbowTimer, 0.56);
+    }
+    if (this.liftWallBumpCd > 0) this.liftWallBumpCd = Math.max(0, this.liftWallBumpCd - dt);
+    if (this.liftWallBumpResetTimer > 0) {
+      this.liftWallBumpResetTimer = Math.max(0, this.liftWallBumpResetTimer - dt);
+      if (this.liftWallBumpResetTimer <= 0) this.liftWallBumpCount = 0;
+    }
 
     const resolveAgainst = (ent, firmShare = 0.74) => {
       const dx = playerPos.x - ent.curX;
@@ -987,7 +1116,7 @@ export class CrowdSystem {
       const nz = dist > 0.001 ? dz / dist : 1;
       const pen = minDist - dist;
 
-      // 正常走位：玩家承担阻挡反推（壁子/凶前管极硬 90%！），开肘期间玩家仅受 12% 阻力强行劈开！
+      // 正常走位：玩家/底座承担阻挡反推（壁子/凶前管极硬 94%！），开肘期间强行劈开！
       const playerShare = isElbowBurst ? 0.12 : firmShare;
       const npcShare = 1 - playerShare;
       playerPos.x += nx * pen * playerShare;
@@ -1002,36 +1131,70 @@ export class CrowdSystem {
       if (!fan.root.visible || fan.role === 'staff' || fan.role === 'security') continue;
       const isWall = fan.role === 'kabeko';
       const isMgr = fan.role === 'manager' || fan.role === 'frontRail';
-      const firm = isWall ? (this.managerAttitude >= 3 ? 0.94 : 0.88) : isMgr ? 0.86 : 0.74;
+      // 起飞期间仅受壁子/前管强力拦截（后排普通人会自动给起飞底座让道，避免卡死在原地）
+      if (isPlayerLifting && !isWall && !isMgr) continue;
+      const firm = isWall ? (this.managerAttitude >= 3 ? 0.96 : 0.90) : isMgr ? 0.90 : 0.74;
       const collided = resolveAgainst(fan, firm);
 
-      // 壁子拦截反推：仅在 凶狠(2)/死守(3) 且玩家不是原本就站在这个杆位上时，壁子才狠顶并开肘拦截！
-      if (collided && isWall && !isElbowBurst && !onOwnEntryRailSpot && this.managerAttitude >= 2) {
-        playerPos.z += this.managerAttitude >= 3 ? 0.18 : 0.11;
-        fan.brawlTimer = Math.max(fan.brawlTimer, 0.95);
+      if (collided && (isWall || (isPlayerLifting && isMgr && this.managerAttitude >= 1)) && !isElbowBurst && !onOwnEntryRailSpot) {
+        playerPos.z += this.managerAttitude >= 3 ? 0.22 : 0.14;
+        fan.brawlTimer = Math.max(fan.brawlTimer, 1.15);
         fan.brawlTargetX = playerPos.x;
         fan.brawlTargetZ = playerPos.z;
-        if (this.playerKabekoBlockCooldown <= 0) {
-          this.playerKabekoBlockCooldown = 4.2;
-          this.onFrontBrawl?.({
-            kind: 'kabeko_block',
-            attitude: this.managerAttitude,
-            pos: { x: fan.curX, y: 1.15, z: fan.curZ },
-          });
+
+        if (isPlayerLifting) {
+          liftBlockedByWall = true;
+          if (this.liftWallBumpCd <= 0) {
+            this.liftWallBumpCount++;
+            this.liftWallBumpCd = 0.42;
+            this.liftWallBumpResetTimer = 2.6;
+            if (this.liftWallBumpCount >= 2) {
+              // 不按 B 开肘继续硬顶壁子 → 底座被壁子/前管狠狠肘翻 → 起飞者被迫高空坠落！
+              this.liftWallBumpCount = 0;
+              this.liftWallBumpResetTimer = 0;
+              liftToppled = true;
+              this.onCrowdClashPos?.({ x: fan.curX, y: 1.08, z: fan.curZ }, '#ef4444');
+              this.onFrontBrawl?.({
+                kind: 'lift_base_toppled',
+                attitude: this.managerAttitude,
+                pos: { x: fan.curX, y: 1.15, z: fan.curZ },
+                pushZ: 0.72,
+              });
+            } else {
+              this.onCrowdClashPos?.({ x: fan.curX, y: 1.12, z: fan.curZ }, '#f97316');
+              this.onFrontBrawl?.({
+                kind: 'lift_base_blocked',
+                attitude: this.managerAttitude,
+                pos: { x: fan.curX, y: 1.12, z: fan.curZ },
+              });
+            }
+          }
+        } else if (isWall && this.managerAttitude >= 2) {
+          if (this.playerKabekoBlockCooldown <= 0) {
+            this.playerKabekoBlockCooldown = 4.2;
+            this.onFrontBrawl?.({
+              kind: 'kabeko_block',
+              attitude: this.managerAttitude,
+              pos: { x: fan.curX, y: 1.15, z: fan.curZ },
+            });
+          }
         }
       }
     }
 
-    const activeCount = Math.floor(this.maxCount * this.density);
-    for (let i = 0; i < activeCount; i++) {
-      const m = this.instMeta[i];
-      if (!m || m.onStand) continue;
-      resolveAgainst(m, 0.72);
+    if (!isPlayerLifting) {
+      this.liftWallBumpCount = 0;
+      const activeCount = Math.floor(this.maxCount * this.density);
+      for (let i = 0; i < activeCount; i++) {
+        const m = this.instMeta[i];
+        if (!m || m.onStand) continue;
+        resolveAgainst(m, 0.72);
+      }
     }
 
     playerPos.x = Math.max(-halfW, Math.min(halfW, playerPos.x));
     playerPos.z = Math.max(zMin, Math.min(zMax, playerPos.z));
-    return { blocked: hitCount > 0, hitCount };
+    return { blocked: hitCount > 0, liftBlockedByWall, liftToppled, hitCount };
   }
 
   // 开肘推开（肘押し / かき分け）：向玩家前方与两侧施加爆发性横推冲击，直接劈开人群通道！
@@ -1111,6 +1274,9 @@ export class CrowdSystem {
     if (this.playerKabekoBlockCooldown > 0) this.playerKabekoBlockCooldown = Math.max(0, this.playerKabekoBlockCooldown - dt);
     if (this.massSurfTimer > 0) this.massSurfTimer = Math.max(0, this.massSurfTimer - dt);
     if (this.crowdUoSpinTimer > 0) this.crowdUoSpinTimer = Math.max(0, this.crowdUoSpinTimer - dt);
+    if (this.supporterElbowTimer > 0) this.supporterElbowTimer = Math.max(0, this.supporterElbowTimer - dt);
+    if (this.wodPlayerClashCd > 0) this.wodPlayerClashCd = Math.max(0, this.wodPlayerClashCd - dt);
+    if (this.npcLiftFallCd > 0) this.npcLiftFallCd = Math.max(0, this.npcLiftFallCd - dt);
     if (this.massLiftTimer > 0) {
       this.massLiftTimer = Math.max(0, this.massLiftTimer - dt);
       this.massLiftElapsed += dt;
@@ -1266,15 +1432,15 @@ export class CrowdSystem {
       }
     }
 
-    // ==================== 0.3 后区猴子暴走冲击最前管理 & 互相肘击状态机！ ====================
-    if (mode === 'live' && this.autoNpcEnabled && this.crowdMode === 'normal') {
+    // ==================== 0.3 后区猴子冲前排互肘状态机（克制触发：不无脑频繁乱冲，只在压缩/冲浪/起飞往前冲时自然触发前排互肘！） ====================
+    if (mode === 'live' && this.autoNpcEnabled) {
       if (this.monkeyRaid) {
         const raid = this.monkeyRaid;
         raid.timer += dt;
         if (raid.phase === 'charge' && raid.timer >= 1.35) {
           raid.phase = 'clash';
           raid.timer = 0;
-          this.onCrowdEventLabel?.('💥 前管＆壁子 vs 后区猴子 在最前互相肘击干起来了！！');
+          this.onCrowdEventLabel?.('💥 前管＆壁子 vs 后区「宴 / 空」厄介 在最前爆发肘击冲突！！');
           this.onFrontBrawl?.({
             kind: 'monkey_clash',
             pos: { x: raid.targetX, y: 1.15, z: barrierZ + 0.9 },
@@ -1282,23 +1448,27 @@ export class CrowdSystem {
         } else if (raid.phase === 'clash') {
           raid.clashSparkTimer -= dt;
           if (raid.clashSparkTimer <= 0) {
-            raid.clashSparkTimer = 0.42;
+            raid.clashSparkTimer = 0.48;
             this.onCrowdClashPos?.(
               { x: raid.targetX + (Math.random() - 0.5) * 2.0, y: 1.12, z: barrierZ + 0.95 + Math.random() * 0.5 },
               '#f97316'
             );
           }
-          if (raid.timer >= 3.4) {
+          if (raid.timer >= 3.2) {
             raid.phase = 'retreat';
             raid.timer = 0;
           }
         } else if (raid.phase === 'retreat' && raid.timer >= 1.3) {
           this.monkeyRaid = null;
-          this.monkeyRaidCooldown = this.monkeyCraziness >= 3 ? 4.5 + Math.random() * 3.0 : 9.0 + Math.random() * 5.0;
+          // 哪怕地狱厄介也不频繁盲冲，冷却保持 22~32 秒，主要靠压缩/冲浪/起飞自然触发前排冲突！
+          this.monkeyRaidCooldown = this.monkeyCraziness >= 3 ? 22.0 + Math.random() * 10.0 : 32.0 + Math.random() * 12.0;
         }
-      } else if (this.monkeyCraziness >= 2) {
+      } else if (this.crowdMode === 'normal' && this.monkeyCraziness >= 2 && this.managerAttitude >= 2) {
+        // 当压缩推到前排、或冲浪/起飞潮冲到最前时自然触发一次前排互肘冲突！
+        const compressHittingFront = this.autoEvent?.type === 'compress' && (this.autoEvent.elapsed || 0) > 2.6;
+        const surfHittingFront = this.npcSurfers.some((s) => s.active && !s.caughtByGuard && s.z < zMin + 2.2);
         this.monkeyRaidCooldown -= dt;
-        if (this.monkeyRaidCooldown <= 0) {
+        if ((compressHittingFront || surfHittingFront) && this.monkeyRaidCooldown <= 12.0) {
           this.triggerMonkeyRaid();
         }
       }
@@ -1403,6 +1573,27 @@ export class CrowdSystem {
       if (wodPhase === 'clash' && !this.wodClashFired) {
         this.wodClashFired = true;
         this.onWodClash?.({ x: 0, y: 0.14, z: pitCenterZ });
+      }
+      // 死墙中心对撞持续期间：沿中线持续迸发多点人与人碰撞火花 + 若玩家站在战区中心触发真实肉搏顶撞反弹！
+      if (wodPhase === 'clash') {
+        this.wodSparkTimer -= dt;
+        if (this.wodSparkTimer <= 0) {
+          this.wodSparkTimer = 0.26;
+          this.onCrowdClashPos?.(
+            { x: (Math.random() - 0.5) * 1.4, y: 1.05 + Math.random() * 0.35, z: pitCenterZ + (Math.random() - 0.5) * 3.8 },
+            Math.random() < 0.5 ? '#ef4444' : '#facc15'
+          );
+        }
+        if (this.wodPlayerClashCd <= 0 && Math.abs(playerPos.x) < 2.25 && Math.abs(playerPos.z - pitCenterZ) < 4.2) {
+          this.wodPlayerClashCd = 1.65;
+          const pushDirX = playerPos.x >= 0 ? 1 : -1;
+          this.onMoshBodyCheck?.({
+            kind: 'wod_clash',
+            pushX: pushDirX * (0.45 + Math.random() * 0.35),
+            pushZ: (Math.random() - 0.5) * 0.45,
+            pos: { x: playerPos.x, y: 1.15, z: playerPos.z },
+          });
+        }
       }
     } else {
       this.lastWodPhase = '';
@@ -1605,33 +1796,99 @@ export class CrowdSystem {
           npc.moveId = moveIds[Math.floor(Math.random() * moveIds.length)];
           npc.moveDur = 1.6 + Math.random() * 1.2;
         }
-        npc.orbitAngle += dt * 0.65;
+        npc.orbitAngle += dt * (npc.hitStun > 0 ? 0.15 : 0.65);
         let nx = Math.cos(npc.orbitAngle) * npc.orbitRadius;
         let nz = pitCenterZ + Math.sin(npc.orbitAngle) * npc.orbitRadius;
-        // 与玩家保持最小安全视觉距离避免穿模
+
+        // 积分受击击退位移与回弹阻尼！
+        npc.knockX = (npc.knockX || 0) + (npc.velX || 0) * dt;
+        npc.knockZ = (npc.knockZ || 0) + (npc.velZ || 0) * dt;
+        const kDecay = Math.exp(-6.5 * dt);
+        npc.velX = (npc.velX || 0) * kDecay;
+        npc.velZ = (npc.velZ || 0) * kDecay;
+        if (npc.hitStun > 0) {
+          npc.hitStun = Math.max(0, npc.hitStun - dt);
+        } else {
+          const rec = Math.exp(-1.8 * dt);
+          npc.knockX *= rec;
+          npc.knockZ *= rec;
+        }
+        npc.knockX = Math.max(-2.6, Math.min(2.6, npc.knockX));
+        npc.knockZ = Math.max(-2.6, Math.min(2.6, npc.knockZ));
+        nx += npc.knockX;
+        nz += npc.knockZ;
+
+        // 与玩家保持最小安全距离；若太近则双方碰撞火花！
         const dxP = nx - playerPos.x;
         const dzP = nz - playerPos.z;
         const dP = Math.hypot(dxP, dzP);
-        if (dP < 1.25 && dP > 0.001) {
-          nx = playerPos.x + (dxP / dP) * 1.25;
-          nz = playerPos.z + (dzP / dP) * 1.25;
+        if (dP < 1.15 && dP > 0.001) {
+          nx = playerPos.x + (dxP / dP) * 1.15;
+          nz = playerPos.z + (dzP / dP) * 1.15;
         }
+        npc.curX = nx;
+        npc.curZ = nz;
 
-        const p = evaluateHardcorePose(npc.moveId, npc.moveTimer, npc.moveDur, npc.seed);
         const f = npc.fan;
-        f.root.position.set(nx + p.offsetX * 0.55, Math.max(0, p.hopY + p.dropY), nz + p.offsetZ * 0.55);
-        const baseYaw = Math.atan2(playerPos.x - nx, playerPos.z - nz) + Math.PI;
-        f.root.rotation.set(0, baseYaw + p.yawSpin, 0);
-        f.torsoPivot.rotation.set(p.torsoX, p.torsoY, p.torsoZ);
-        f.leftArm.shoulder.rotation.set(p.lShX, p.lShY, p.lShZ);
-        f.leftArm.elbow.rotation.set(p.lElX, 0, 0);
-        f.rightArm.shoulder.rotation.set(p.rShX, p.rShY, p.rShZ);
-        f.rightArm.elbow.rotation.set(p.rElX, 0, 0);
-        f.leftLeg.hip.rotation.set(p.lHipX, 0, p.lHipZ);
-        f.leftLeg.knee.rotation.set(p.lKneeX, 0, 0);
-        f.rightLeg.hip.rotation.set(p.rHipX, 0, p.rHipZ);
-        f.rightLeg.knee.rotation.set(p.rKneeX, 0, 0);
+        if (npc.hitStun > 0) {
+          // 真实受击后仰踉跄硬直动画（躯干猛然向后弹仰、双臂张开失衡！）
+          const st = Math.sin(Math.min(1, npc.hitStun / 0.7) * Math.PI);
+          f.root.position.set(nx, Math.max(0, st * 0.24), nz);
+          const hitYaw = Math.atan2(npc.hitDirX || 0, npc.hitDirZ || 1);
+          f.root.rotation.set(0, hitYaw, -st * 0.28);
+          f.torsoPivot.rotation.set(0.55 * st, 0, st * 0.22);
+          f.leftArm.shoulder.rotation.set(1.85, 0, -1.05 * st);
+          f.leftArm.elbow.rotation.set(0.35, 0, 0);
+          f.rightArm.shoulder.rotation.set(1.85, 0, 1.05 * st);
+          f.rightArm.elbow.rotation.set(0.35, 0, 0);
+          f.leftLeg.hip.rotation.set(-0.32 * st, 0, -0.15);
+          f.leftLeg.knee.rotation.set(-0.45 * st, 0, 0);
+          f.rightLeg.hip.rotation.set(0.28 * st, 0, 0.15);
+          f.rightLeg.knee.rotation.set(-0.35 * st, 0, 0);
+        } else {
+          const p = evaluateHardcorePose(npc.moveId, npc.moveTimer, npc.moveDur, npc.seed);
+          f.root.position.set(nx + p.offsetX * 0.55, Math.max(0, p.hopY + p.dropY), nz + p.offsetZ * 0.55);
+          const baseYaw = Math.atan2(playerPos.x - nx, playerPos.z - nz) + Math.PI;
+          f.root.rotation.set(0, baseYaw + p.yawSpin, 0);
+          f.torsoPivot.rotation.set(p.torsoX, p.torsoY, p.torsoZ);
+          f.leftArm.shoulder.rotation.set(p.lShX, p.lShY, p.lShZ);
+          f.leftArm.elbow.rotation.set(p.lElX, 0, 0);
+          f.rightArm.shoulder.rotation.set(p.rShX, p.rShY, p.rShZ);
+          f.rightArm.elbow.rotation.set(p.rElX, 0, 0);
+          f.leftLeg.hip.rotation.set(p.lHipX, 0, p.lHipZ);
+          f.leftLeg.knee.rotation.set(p.lKneeX, 0, 0);
+          f.rightLeg.hip.rotation.set(p.rHipX, 0, p.rHipZ);
+          f.rightLeg.knee.rotation.set(p.rKneeX, 0, 0);
+        }
       });
+
+      // Pit 内 NPC 彼此撞击火花与弹开
+      for (let a = 0; a < this.hardcoreNpcs.length; a++) {
+        const na = this.hardcoreNpcs[a];
+        if (!na.active || na.hitStun > 0) continue;
+        for (let b = a + 1; b < this.hardcoreNpcs.length; b++) {
+          const nb = this.hardcoreNpcs[b];
+          if (!nb.active || nb.hitStun > 0) continue;
+          const dx = nb.curX - na.curX;
+          const dz = nb.curZ - na.curZ;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.92 && d > 0.01) {
+            const nx = dx / d;
+            const nz = dz / d;
+            na.velX -= nx * 3.8;
+            na.velZ -= nz * 3.8;
+            nb.velX += nx * 3.8;
+            nb.velZ += nz * 3.8;
+            na.hitStun = 0.42;
+            nb.hitStun = 0.42;
+            na.hitDirX = -nx;
+            na.hitDirZ = -nz;
+            nb.hitDirX = nx;
+            nb.hitDirZ = nz;
+            this.onCrowdClashPos?.({ x: (na.curX + nb.curX) * 0.5, y: 1.12, z: (na.curZ + nb.curZ) * 0.5 }, '#fb923c');
+          }
+        }
+      }
     }
 
     // ==================== 2. 自主人群冲浪 NPC（全体冲浪潮最多 6 人源源不断横躺滚海！规制场可被安保中途截胡带走！） ====================
@@ -1699,10 +1956,23 @@ export class CrowdSystem {
       if (visible) {
         const [ox, oz] = isSurfing ? surfOffsets[idx] : [idx === 0 ? -0.46 : 0.46, 0.12];
         const bob = isSurfing ? Math.abs(Math.sin(elapsed * 9 + idx * 1.4)) * 0.12 : 0;
-        sup.root.position.set(playerPos.x + ox, bob, playerPos.z + oz);
+        const elbowDrive = !isSurfing && this.supporterElbowTimer > 0 ? Math.sin((this.supporterElbowTimer / 0.56) * Math.PI) : 0;
+        sup.root.position.set(playerPos.x + ox, bob, playerPos.z + oz - elbowDrive * 0.18);
         sup.root.rotation.y = 0;
-        sup.leftArm.shoulder.rotation.set(2.85 + bob * 1.2, 0, -0.18);
-        sup.rightArm.shoulder.rotation.set(2.85 + bob * 1.2, 0, 0.18);
+        if (elbowDrive > 0.05) {
+          // 底座收到玩家按 B 指令：外侧臂狠狠横肘劈开挡路壁子，内侧臂死扛玩家双腿！
+          sup.torsoPivot.rotation.set(-0.24 * elbowDrive, idx === 0 ? 0.35 * elbowDrive : -0.35 * elbowDrive, 0);
+          sup.leftArm.shoulder.rotation.set(idx === 0 ? 1.35 : 2.85, 0, idx === 0 ? -1.05 * elbowDrive : -0.18);
+          sup.leftArm.elbow.rotation.set(idx === 0 ? 1.65 : 0, 0, 0);
+          sup.rightArm.shoulder.rotation.set(idx === 1 ? 1.35 : 2.85, 0, idx === 1 ? 1.05 * elbowDrive : 0.18);
+          sup.rightArm.elbow.rotation.set(idx === 1 ? 1.65 : 0, 0, 0);
+        } else {
+          sup.torsoPivot.rotation.set(0, 0, 0);
+          sup.leftArm.shoulder.rotation.set(2.85 + bob * 1.2, 0, -0.18);
+          sup.leftArm.elbow.rotation.set(0, 0, 0);
+          sup.rightArm.shoulder.rotation.set(2.85 + bob * 1.2, 0, 0.18);
+          sup.rightArm.elbow.rotation.set(0, 0, 0);
+        }
       }
     });
 
@@ -1907,6 +2177,7 @@ export class CrowdSystem {
       let torsoPitch = 0;
       let torsoYaw = 0;
       let poseSolvedByIK = false;
+      let usingExactRig = false;
 
       // 检查是否被玩家动作涟漪传染！
       let contagionType = null;
@@ -1938,61 +2209,68 @@ export class CrowdSystem {
           fan.rightArm.shoulder.rotation.set(1.25 - elbowSwing * 0.55, 0, 0.82 + Math.max(0, -elbowSwing) * 0.35);
           fan.rightArm.elbow.rotation.set(1.65, 0, 0);
         } else {
-          // ==================== 【最前管理 / 最前杆位 真实马赛：笔直跳跃 + 连贯1~2次右手振臂 → 右手干脆指出！】 ====================
+          // ==================== 【最前管理：平日轮流交替马赛 + 丰富手部动作；进入副歌 / 落ちサビ时集体齐跳马赛 / 慢速砸拳！】 ====================
+          // 平日（非副歌/非落ちサビ）：按每 3.6 秒轮换的 3 组接力轮班跳马赛，避免永远只有固定那几个人不停跳！
+          // 副歌 (isChorus)：全员最前管理同步进入震撼【集体马赛】！
+          // 落ちサビ (isOchisabi)：全员最前管理同步进入【集体低频慢速马赛砸拳 / 全力ケチャ】！
+          const rotGroup = Math.floor(elapsed / 3.6) % 3;
+          const myRotTurn = fan.role === 'manager' && (fan.managerRank % 3 === rotGroup || (this.managerAttitude >= 3 && (fan.managerRank + 1) % 3 === rotGroup));
+          const collectiveChorusMasai = isChorus && (isActiveMgr || (isWildFloor && fan.wildFactor > 0.72));
+          const collectiveOchiMasai = isOchisabi && isActiveMgr && this.managerAttitude >= 1;
           const isDoingMasai =
-            !isOchisabi &&
             mode === 'live' &&
-            ((isActiveMgr && this.managerAttitude >= 1) || (isWildFloor && isChorus && fan.wildFactor > 0.85));
+            (collectiveChorusMasai || collectiveOchiMasai || (!isOchisabi && isActiveMgr && this.managerAttitude >= 1 && myRotTurn));
 
           let railHop = 0;
           let masaiSquat = 0;
           let masaiAirT = 0;
-          let masaiPhaseKind = 'rail'; // 'rail' | 'straight_hop' | 'pump' | 'point'
+          let masaiPhaseKind = 'rail'; // 'rail' | 'straight_hop' | 'pump' | 'point' | 'wave_open' | 'ochi_slam'
 
           if (isDoingMasai) {
-            const jumpFreq = isActiveMgr
-              ? [0.7, 1.28, 1.66, 1.96][this.managerAttitude] ?? 1.5
-              : 1.42;
-            const maxJumpH = isActiveMgr
-              ? [0.16, 0.56, 0.92, 1.18][this.managerAttitude] ?? 0.82
-              : 0.62 * fan.wildFactor;
+            const jumpFreq = collectiveOchiMasai
+              ? 0.68 // 落ちサビ集体低频慢速马赛砸拳！
+              : collectiveChorusMasai
+              ? [0.95, 1.48, 1.76, 2.02][this.managerAttitude] ?? 1.68
+              : [0.8, 1.32, 1.58, 1.82][this.managerAttitude] ?? 1.48;
+            const maxJumpH = collectiveOchiMasai
+              ? 0.56
+              : isActiveMgr
+              ? [0.22, 0.62, 0.96, 1.22][this.managerAttitude] ?? 0.86
+              : 0.68 * fan.wildFactor;
 
-            const rawCycle = elapsed * jumpFreq + fan.phase * 1.3;
+            // 副歌/落ちサビ集体马赛使用高度齐整的小相位差，气势惊人；平日轮换各具律动！
+            const phaseSeed = collectiveChorusMasai || collectiveOchiMasai ? fan.managerRank * 0.08 : fan.phase * 1.3;
+            const rawCycle = elapsed * jumpFreq + phaseSeed;
             const jumpIdx = Math.floor(rawCycle);
             const u = rawCycle - jumpIdx;
 
-            // 7 跳连贯节拍短语：两次右手振臂→指出→笔直跳 → 一次右手振臂→指出→笔直跳（真实前管マサイ律动！）
-            const MASAI_PATTERN = ['pump', 'pump', 'point', 'straight_hop', 'pump', 'point', 'straight_hop'];
-            const stepInPhrase = (((jumpIdx + idx * 2) % MASAI_PATTERN.length) + MASAI_PATTERN.length) % MASAI_PATTERN.length;
+            // 8 跳丰富手部短语：振臂 → 振臂 → 干脆指差し → 笔直跳 → 举手摇摆レス乞い → 振臂 → 指差し → 笔直跳！
+            const MASAI_PATTERN = ['pump', 'pump', 'point', 'straight_hop', 'wave_open', 'pump', 'point', 'straight_hop'];
+            const stepInPhrase = (((jumpIdx + idx) % MASAI_PATTERN.length) + MASAI_PATTERN.length) % MASAI_PATTERN.length;
 
             if (u < 0.14) {
-              // 起跳前极短蹬地压膝蓄力
-              masaiSquat = Math.sin((u / 0.14) * Math.PI) * 0.09;
+              masaiSquat = Math.sin((u / 0.14) * Math.PI) * 0.095;
               masaiPhaseKind = 'rail';
             } else if (u <= 0.91) {
-              // 笔直弹道抛物线垂直起跳（躯干笔直、双腿绷直，绝不呆板双臂举高！）
               masaiAirT = (u - 0.14) / 0.77;
               railHop = 4 * masaiAirT * (1 - masaiAirT) * maxJumpH;
-              masaiPhaseKind = MASAI_PATTERN[stepInPhrase];
+              masaiPhaseKind = collectiveOchiMasai ? 'ochi_slam' : MASAI_PATTERN[stepInPhrase];
             } else {
-              // 干脆落地缓冲并自然扶回栏杆
-              masaiSquat = Math.sin(((u - 0.91) / 0.09) * Math.PI) * 0.07;
+              masaiSquat = Math.sin(((u - 0.91) / 0.09) * Math.PI) * 0.075;
               masaiPhaseKind = 'rail';
             }
           } else {
-            railHop = isOchisabi ? 0.02 : jumpBase * 0.42;
+            railHop = isOchisabi ? 0.02 : jumpBase * 0.38;
           }
 
           y += railHop - masaiSquat;
 
-          // 双腿姿态：起跳/落地微屈膝蹬地，滞空全程双腿自然并拢笔直伸展！
           const kneeBend = masaiSquat > 0.005 ? masaiSquat * 4.8 : railHop > 0.08 ? 0.05 : 0.02;
           fan.leftLeg.hip.rotation.set(kneeBend * 0.55, 0, 0);
           fan.leftLeg.knee.rotation.set(-kneeBend * 1.1, 0, 0);
           fan.rightLeg.hip.rotation.set(kneeBend * 0.55, 0, 0);
           fan.rightLeg.knee.rotation.set(-kneeBend * 1.1, 0, 0);
 
-          // 2 骨解析 IK 辅助函数：精准握住 1.12m 顶栏
           const solveRailGripArm = (arm, sideSign, pitch) => {
             const shoulderY = y + 0.84 + 0.48 * Math.cos(pitch);
             const shoulderZ = z + 0.48 * Math.sin(pitch);
@@ -2015,7 +2293,15 @@ export class CrowdSystem {
             fan.leftArm.elbow.rotation.set(1.38, 0, 0);
             fan.rightArm.shoulder.rotation.set(2.35 - wave * 0.45, 0, 0.32);
             fan.rightArm.elbow.rotation.set(0.25, 0, 0);
-          } else if (isOchisabi || contagionType === 'kecha') {
+          } else if (isDoingMasai && masaiPhaseKind === 'ochi_slam' && railHop > 0.04) {
+            // 落ちサビ集体低频慢跳拳振り下ろし：左手紧握栏杆，右手高举狠狠慢速砸拳！
+            torsoPitch = -0.16;
+            solveRailGripArm(fan.leftArm, -1, torsoPitch);
+            const slam = masaiAirT < 0.48 ? masaiAirT / 0.48 : 1 - ((masaiAirT - 0.48) / 0.52);
+            torsoYaw = -0.16 * slam;
+            fan.rightArm.shoulder.rotation.set(0.75 + slam * 2.15, 0, 0.14);
+            fan.rightArm.elbow.rotation.set(1.1 - slam * 0.72, 0, 0);
+          } else if ((isOchisabi && !isDoingMasai) || contagionType === 'kecha') {
             torsoPitch = -0.26;
             const k = Math.sin(elapsed * 14 + fan.phase) * 0.42;
             fan.leftArm.shoulder.rotation.set(1.85 + k, 0, -0.1);
@@ -2023,15 +2309,12 @@ export class CrowdSystem {
             fan.rightArm.shoulder.rotation.set(1.85 - k, 0, 0.1);
             fan.rightArm.elbow.rotation.set(0.2, 0, 0);
           } else if (isDoingMasai && railHop > 0.06) {
-            // 笔直起跳滞空：躯干挺直，左手自然收于身侧/低位（绝不傻傻举双臂！）
             torsoPitch = -0.03;
             const liftBlend = Math.min(1, railHop / 0.24);
-            // 左手：低位护栏 → 升空后自然贴身收在腰侧平衡
             fan.leftArm.shoulder.rotation.set(0.45 * (1 - liftBlend) + 0.18 * liftBlend, 0, -0.05);
             fan.leftArm.elbow.rotation.set(0.75 * (1 - liftBlend) + 0.42 * liftBlend, 0, 0);
 
             if (masaiPhaseKind === 'pump') {
-              // ① 右手连贯振臂 (振り上げ)：起跳瞬间从胸前爆发上挥至高点，下落顺势拉回胸侧衔接下一次振臂或指出！
               const upPulse = masaiAirT < 0.44
                 ? Math.sin((masaiAirT / 0.44) * Math.PI * 0.5)
                 : Math.cos(((masaiAirT - 0.44) / 0.56) * Math.PI * 0.5);
@@ -2040,29 +2323,54 @@ export class CrowdSystem {
               fan.rightArm.shoulder.rotation.set(0.55 + snap * 2.18, 0, 0.06 + snap * 0.08);
               fan.rightArm.elbow.rotation.set(1.22 - snap * 1.02, 0, 0);
             } else if (masaiPhaseKind === 'point') {
-              // ② 右手干脆指出 (指差し)：紧接振臂后右手肘彻底打直，朝舞台方向笔直一指并定格滞空！
               let ptHold = 1;
               if (masaiAirT < 0.22) {
                 const t = masaiAirT / 0.22;
-                ptHold = 1 - Math.pow(1 - t, 3); // 鞭甩急停出指！
+                ptHold = 1 - Math.pow(1 - t, 3);
               } else if (masaiAirT > 0.78) {
                 const t = (masaiAirT - 0.78) / 0.22;
                 ptHold = 1 - t * t;
               }
               torsoPitch = -0.06 * ptHold;
-              torsoYaw = -0.22 * ptHold; // 右肩前送增强指出痛快感！
+              torsoYaw = -0.22 * ptHold;
               fan.rightArm.shoulder.rotation.set(0.68 + ptHold * 1.46, 0, 0.04);
               fan.rightArm.elbow.rotation.set(1.15 * (1 - ptHold) + 0.03 * ptHold, 0, 0);
+            } else if (masaiPhaseKind === 'wave_open') {
+              // 滞空高举右手左右鲜明手振り（レス乞い招手动作，打破死板！）
+              const wv = Math.sin(elapsed * 16 + fan.phase);
+              torsoYaw = -0.10;
+              fan.rightArm.shoulder.rotation.set(2.55, 0, 0.22 + wv * 0.36);
+              fan.rightArm.elbow.rotation.set(0.28 + Math.abs(wv) * 0.18, 0, 0);
             } else {
-              // ③ 衔接纯笔直跳：双臂自然收于身侧，干净利落的垂直弹跳
               fan.rightArm.shoulder.rotation.set(0.22, 0, 0.06);
               fan.rightArm.elbow.rotation.set(0.48, 0, 0);
             }
           } else {
-            // 站在杆前：双手通过 2 骨解析 IK 精准握住 1.12m 顶栏！
-            torsoPitch = -0.18;
+            // 未起跳的轮休前管/杆位观众：左手稳握 1.12m 顶栏，右手随节拍交替做「节奏挥拍 / 拍手 / 前指 / 招手」，绝不僵直站桩！
+            const idleGesture = Math.floor(elapsed * 0.45 + idx) % 4;
+            torsoPitch = -0.14 + Math.sin(elapsed * 4.2 + fan.phase) * 0.05;
             solveRailGripArm(fan.leftArm, -1, torsoPitch);
-            solveRailGripArm(fan.rightArm, 1, torsoPitch);
+            if (idleGesture === 0) {
+              // 单手节奏振拍
+              const rBeat = Math.max(0, Math.sin(beatPhase * Math.PI * 2 + fan.phase * 0.3));
+              fan.rightArm.shoulder.rotation.set(1.25 + rBeat * 1.05, 0, 0.12);
+              fan.rightArm.elbow.rotation.set(0.75 - rBeat * 0.45, 0, 0);
+            } else if (idleGesture === 1) {
+              // 舞台方向干脆平指（指差し）
+              torsoYaw = -0.14;
+              fan.rightArm.shoulder.rotation.set(1.75 + Math.sin(elapsed * 5 + fan.phase) * 0.12, 0, 0.05);
+              fan.rightArm.elbow.rotation.set(0.12, 0, 0);
+            } else if (idleGesture === 2) {
+              // 双手胸前跟着节拍拍手（クラップ！）
+              const cl = Math.abs(Math.sin(beatPhase * Math.PI * 2));
+              fan.leftArm.shoulder.rotation.set(1.28, 0.26, 0.28 - cl * 0.22);
+              fan.leftArm.elbow.rotation.set(1.22, 0, 0);
+              fan.rightArm.shoulder.rotation.set(1.28, -0.26, -0.28 + cl * 0.22);
+              fan.rightArm.elbow.rotation.set(1.22, 0, 0);
+            } else {
+              // 双手自然扶栏随鼓点轻摇
+              solveRailGripArm(fan.rightArm, 1, torsoPitch);
+            }
           }
         }
       } else if (fan.role === 'kabeko') {
@@ -2193,30 +2501,23 @@ export class CrowdSystem {
           const isCircleSeat = (idx % 42) < this.circleMemberCount;
           const dynamicR = Math.max(2.15, Math.min(this.venue.floorWidth * 0.43, 1.95 + this.circleMemberCount * 0.088));
           if (this.circleWotageiMove && isCircleSeat && localEvent !== 'mini_circle') {
-            // 吸收 MygoLivePractice：手动加进圈的成员面向圆心，1:1 精确跟打雷蛇/龙矛/村正/禅蛇或胸前 UO 滚转！
+            // 1:1 复刻 MygoLivePractice：手动加进圈的成员面向圆心，逐骨精确跟打雷蛇/龙矛/村正/禅蛇 或 胸前握底 UO 滚转！
             const seatIdx = idx % Math.max(1, this.circleMemberCount);
             const seatAng = (seatIdx / Math.max(1, this.circleMemberCount)) * Math.PI * 2;
             x = Math.cos(seatAng) * dynamicR;
             z = Math.max(zMin + 1.1, Math.min(zMax - 0.8, pitCenterZ + Math.sin(seatAng) * dynamicR));
             rotY = Math.atan2(-x, pitCenterZ - z) + Math.PI;
-            if (WOTAGEI_1TO1_IDS.has(this.circleWotageiMove)) {
+            if (WOTAGEI_1TO1_IDS.has(this.circleWotageiMove) && fan.exactRig) {
               const elapsedW = Math.max(0, (performance.now() - this.circleWotageiStartMs) / 1000);
               const prog = ((elapsedW / Math.max(0.5, this.circleWotageiDur)) + (seatIdx % 4) * 0.012) % 1;
-              const pInfo = applyWotageiPoseToAvatar(fan, this.circleWotageiMove, prog, 0.84);
-              if (pInfo) {
-                y += pInfo.bodyDrop + pInfo.jumpLift;
-                poseSolvedByIK = true;
-              }
-            } else {
-              // 圈内全员同步胸前交替 UO 滚转！
-              const pL = elapsed * 16.0 + seatIdx * 0.4;
-              const pR = pL + Math.PI;
-              torsoPitch = -0.14;
-              fan.leftArm.shoulder.rotation.set(1.58 + Math.sin(pL) * 0.50, 0.18, 0.28);
-              fan.leftArm.elbow.rotation.set(1.08 + Math.cos(pL) * 0.58, 0, 0);
-              fan.rightArm.shoulder.rotation.set(1.58 + Math.sin(pR) * 0.50, -0.18, -0.28);
-              fan.rightArm.elbow.rotation.set(1.08 + Math.cos(pR) * 0.58, 0, 0);
-              y += Math.abs(Math.sin(elapsed * 8 + fan.phase)) * 0.14;
+              updateExact12JointWotageiRig(fan.exactRig, this.circleWotageiMove, prog, fan.baseColor);
+              usingExactRig = true;
+              poseSolvedByIK = true;
+            } else if (fan.exactRig) {
+              const uoAge = Math.max(0, (performance.now() - this.crowdUoSpinStartMs) / 1000);
+              updateExactUoSpinRig(fan.exactRig, Math.max(0.5, uoAge), elapsed * 24 + seatIdx * 0.55, elapsed);
+              usingExactRig = true;
+              poseSolvedByIK = true;
             }
           } else if (isCircleSeat || localEvent === 'mini_circle') {
             fan.angle += dt * (localEvent === 'mini_circle' ? 2.7 : 3.25) * dir;
@@ -2473,34 +2774,75 @@ export class CrowdSystem {
           y += Math.abs(Math.cos(beatPhase * Math.PI * 2)) * 0.22;
           fan.leftArm.shoulder.rotation.set(1.95 + wave * 0.4, 0, -0.2);
           fan.rightArm.shoulder.rotation.set(1.95 - wave * 0.4, 0, 0.2);
+        } else if (fan.fallTimer > 0) {
+          // 💥 起飞底座被壁子肘翻 → 起飞者高空被迫翻滚坠落落地！
+          fan.fallTimer = Math.max(0, fan.fallTimer - dt);
+          const fp = 1 - fan.fallTimer / 0.85;
+          const fallY = Math.max(0, (fan.fallStartY || 1.56) * (1 - fp * fp));
+          fan.curLiftH = fallY;
+          y += fallY;
+          z += fp * 1.15;
+          torsoPitch = 0.72 * Math.sin(fp * Math.PI);
+          fan.leftArm.shoulder.rotation.set(2.3, 0, -1.05);
+          fan.rightArm.shoulder.rotation.set(2.3, 0, 1.05);
+          fan.leftLeg.hip.rotation.set(-0.45, 0, -0.22);
+          fan.rightLeg.hip.rotation.set(0.35, 0, 0.22);
+          if (fan.fallTimer <= 0.02) {
+            this.onCrowdClashPos?.({ x: fan.curX, y: 0.12, z: fan.curZ }, '#ef4444');
+          }
         } else if (
           (this.massLiftTimer > 0 && this.massLiftSet.has(idx)) ||
           (localEvent === 'multi_lift' && this.autoEvent?.liftSet?.has(idx)) ||
           (isWildFloor && isOchisabi && this.autoLiftEnabled && (idx === 14 || idx === 20))
         ) {
-          // 🙌 全体起飞 / 多点起飞：底座蹲身蓄力 → 错峰波浪式接连升空 → 天际满员大爆发 → 平滑下肩落地！
+          // 🙌 全体起飞 / 多点起飞：底座蹲身蓄力 → 错峰波浪式接连升空 → 若底座往前冲撞上壁子人墙，将被壁子肘翻强制坠落！
           let targetLift = 1.54;
           let isGathering = false;
           if (this.massLiftTimer > 0 && this.massLiftSet.has(idx)) {
             const rank = this.massLiftRank.get(idx) ?? 0;
-            const launchStart = 1.05 + rank * 0.30; // 错峰从后向前依次起飞！
+            const launchStart = 1.05 + rank * 0.30;
             const launchEnd = this.massLiftDuration - 1.7 + (rank % 3) * 0.22;
             const t = this.massLiftElapsed;
             if (t < launchStart) {
               isGathering = true;
               targetLift = 0;
-              y -= Math.sin(Math.min(1, t / Math.max(0.3, launchStart)) * Math.PI) * 0.24; // 深蹲踩背蓄力！
+              y -= Math.sin(Math.min(1, t / Math.max(0.3, launchStart)) * Math.PI) * 0.24;
             } else if (t < launchStart + 0.58) {
               const up = (t - launchStart) / 0.58;
-              targetLift = 1.62 * (1 - Math.pow(1 - up, 3)); // 丝滑弹射升空！
+              targetLift = 1.62 * (1 - Math.pow(1 - up, 3));
             } else if (t < launchEnd) {
-              targetLift = 1.56 + Math.sin(elapsed * 7.2 + fan.phase) * 0.10; // 天际狂挥大爆发！
+              targetLift = 1.56 + Math.sin(elapsed * 7.2 + fan.phase) * 0.10;
+              // 前排 3 名起飞厄介试探性向前推进，若开启壁子(态度>=2)则会被壁子肘翻底座强制坠落！
+              if (rank >= 7) {
+                z = Math.max(barrierZ + 1.32, fan.baseZ - (t - launchStart) * 0.85);
+              }
             } else {
               const dn = Math.min(1, (t - launchEnd) / 0.72);
-              targetLift = 1.56 * (1 - dn * dn); // 平滑下肩落地！
+              targetLift = 1.56 * (1 - dn * dn);
             }
           }
           fan.curLiftH = (fan.curLiftH || 0) + (targetLift - (fan.curLiftH || 0)) * (1 - Math.exp(-8.5 * dt));
+
+          // 检查起飞底座是否冲撞到壁子防线 → 被壁子肘击底座触发起飞者被迫坠落！
+          if (!isGathering && fan.curLiftH > 1.05 && this.managerAttitude >= 2 && this.npcLiftFallCd <= 0 && fan.curZ < barrierZ + 2.25) {
+            const blocker = this.kabekoList.find((kb) => kb.root.visible && Math.hypot(kb.curX - fan.curX, kb.curZ - fan.curZ) < 1.85);
+            if (blocker) {
+              blocker.brawlTimer = 1.35;
+              blocker.brawlTargetX = fan.curX;
+              blocker.brawlTargetZ = fan.curZ;
+              fan.fallTimer = 0.85;
+              fan.fallStartY = fan.curLiftH;
+              fan.velZ += 3.8;
+              this.npcLiftFallCd = 4.2;
+              this.onCrowdClashPos?.({ x: fan.curX, y: 1.05, z: fan.curZ }, '#f97316');
+              this.onFrontBrawl?.({
+                kind: 'npc_lift_fall',
+                brand: fan.shirtBrand || '宴',
+                pos: { x: fan.curX, y: 1.25, z: fan.curZ },
+              });
+            }
+          }
+
           y += fan.curLiftH;
           if (isGathering) {
             torsoPitch = -0.32;
@@ -2517,17 +2859,16 @@ export class CrowdSystem {
             fan.leftArm.shoulder.rotation.set(2.6 + Math.sin(elapsed * 12 + fan.phase) * 0.28, 0, -0.42);
             fan.rightArm.shoulder.rotation.set(2.6 - Math.sin(elapsed * 12 + fan.phase) * 0.28, 0, 0.42);
           }
-        } else if (this.crowdUoSpinTimer > 0 && (fan.role === 'monkey' || fan.role === 'runner')) {
-          // 🔥 玩家开大闪转圈后：全场「宴 / 空」厄介(猴子)与活跃跑圈团跟随集体掰亮双大闪，在胸前高速交替滚转！
-          const pL = elapsed * 16.0 + fan.phase;
-          const pR = pL + Math.PI;
-          const hop = Math.abs(Math.sin(elapsed * 8.5 + fan.phase));
-          y += hop * 0.16;
-          torsoPitch = -0.14;
-          fan.leftArm.shoulder.rotation.set(1.58 + Math.sin(pL) * 0.50, 0.18, 0.28);
-          fan.leftArm.elbow.rotation.set(1.08 + Math.cos(pL) * 0.58, 0, 0);
-          fan.rightArm.shoulder.rotation.set(1.58 + Math.sin(pR) * 0.50, -0.18, -0.28);
-          fan.rightArm.elbow.rotation.set(1.08 + Math.cos(pR) * 0.58, 0, 0);
+        } else if (this.crowdUoSpinTimer > 0 && (fan.role === 'monkey' || fan.role === 'runner') && fan.exactRig) {
+          // 🔥 玩家按 T 开大闪转圈后：30 名「宴 / 空」厄介(猴子)与跑圈团同步 1:1 握大闪底部在胸前高速交替滚转 + 橙红光轮！
+          // 前 8 名顺势往前中区靠拢（即使在舞台侧拍 / 三人称 / 正面也能一眼看见满场猴子挥转橙红大闪光轮！）
+          if (fan.role === 'monkey' && idx % 2 === 0) {
+            z = Math.max(zMin + 1.55, Math.min(fan.baseZ, zMin + 2.35 + (idx % 4) * 0.65));
+          }
+          const uoAge = Math.max(0, (performance.now() - this.crowdUoSpinStartMs) / 1000);
+          updateExactUoSpinRig(fan.exactRig, uoAge, elapsed * 25.5 + fan.phase * 2.0, elapsed);
+          usingExactRig = true;
+          poseSolvedByIK = true;
         } else if (isOchisabi || localEvent === 'kecha_wave') {
           torsoPitch = -0.24;
           const k = Math.sin(elapsed * 13 + fan.phase) * 0.45;
@@ -2594,14 +2935,27 @@ export class CrowdSystem {
       x = fan.curX;
       z = fan.curZ;
 
-      // 被开肘推开时产生明显踉跄后仰与张臂受击反馈！
+      // 被开肘推开 / 莫什挨拳击中时产生明显踉跄后仰与张臂受击反馈！
       let stumbleRoll = 0;
-      if (fan.stumbleTimer > 0) {
+      if (fan.hitStunTimer > 0) {
+        fan.hitStunTimer = Math.max(0, fan.hitStunTimer - dt);
+        const hs = Math.sin(Math.min(1, fan.hitStunTimer / 0.65) * Math.PI);
+        stumbleRoll = -(fan.stumbleDir || 1) * 0.42 * hs;
+        torsoPitch += 0.52 * hs;
+        usingExactRig = false;
+        fan.leftArm.shoulder.rotation.set(1.95, 0, -1.05 * hs);
+        fan.rightArm.shoulder.rotation.set(1.95, 0, 1.05 * hs);
+      } else if (fan.stumbleTimer > 0) {
         const st = Math.sin(Math.min(1, fan.stumbleTimer / 0.85) * Math.PI);
         stumbleRoll = -fan.stumbleDir * 0.34 * st;
         torsoPitch += 0.24 * st;
         fan.leftArm.shoulder.rotation.set(1.65, 0, -0.85 * st);
         fan.rightArm.shoulder.rotation.set(1.65, 0, 0.85 * st);
+      }
+
+      if (fan.exactRig) {
+        fan.bodyGroup.visible = !usingExactRig;
+        fan.exactRig.group.visible = usingExactRig;
       }
 
       // UO 大闪变色同步（玩家按 T 转圈时，「宴 / 空」厄介全体双大闪爆亮！）
@@ -2839,15 +3193,28 @@ export class CrowdSystem {
       dummy.updateMatrix();
       this.hairInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x + 0.23, y + 1.42 + wave * 0.08, z - 0.14);
-      dummy.rotation.set(armPitch, yaw, armRoll);
-      dummy.updateMatrix();
-      this.armInst.setMatrixAt(i, dummy.matrix);
+      if (!m.onStand && this.crowdUoSpinTimer > 0 && m.uoTimer > 0) {
+        const spA = elapsed * 24 + m.phase * 2.5;
+        dummy.position.set(x + 0.16, y + 1.48 + Math.cos(spA) * 0.08, z - 0.24 - Math.sin(spA) * 0.08);
+        dummy.rotation.set(-0.45 + Math.cos(spA) * 0.35, yaw, 0.95);
+        dummy.updateMatrix();
+        this.armInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x + 0.24 - armRoll * 0.14, y + 1.72 + wave * 0.14, z - 0.26);
-      dummy.rotation.set(armPitch - 0.15, yaw, armRoll);
-      dummy.updateMatrix();
-      this.stickInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(x + Math.sin(spA) * 0.04, y + 1.56 + Math.cos(spA) * 0.11, z - 0.34 - Math.sin(spA) * 0.11);
+        dummy.rotation.set(Math.sin(spA) * 0.4, yaw, Math.PI * 0.46);
+        dummy.updateMatrix();
+        this.stickInst.setMatrixAt(i, dummy.matrix);
+      } else {
+        dummy.position.set(x + 0.23, y + 1.42 + wave * 0.08, z - 0.14);
+        dummy.rotation.set(armPitch, yaw, armRoll);
+        dummy.updateMatrix();
+        this.armInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(x + 0.24 - armRoll * 0.14, y + 1.72 + wave * 0.14, z - 0.26);
+        dummy.rotation.set(armPitch - 0.15, yaw, armRoll);
+        dummy.updateMatrix();
+        this.stickInst.setMatrixAt(i, dummy.matrix);
+      }
     }
 
     if (colorsDirty) this.stickInst.instanceColor.needsUpdate = true;

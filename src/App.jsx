@@ -19,8 +19,6 @@ import { TokutenkaiModal, GalleryModal, HistoryModal, GuideModal } from './compo
 
 export default function App() {
   const viewportRef = useRef(null);
-  const embedCameraRef = useRef(null);
-  const embedPlaneRef = useRef(null);
   const engineRef = useRef(null);
   const localMediaElRef = useRef(null);
   const captureVideoElRef = useRef(null);
@@ -77,8 +75,6 @@ export default function App() {
   const [penlightOn, setPenlightOn] = useState(false); // 默认空手！不必手里一直拿荧光棒，随时切换 空手/单棒/双棒/UO大闪
   const [dualPenlight, setDualPenlight] = useState(false);
   const [uoSpinActive, setUoSpinActive] = useState(false);
-  const [dockOnStage, setDockOnStage] = useState(false);
-  const [stageScreenInteract, setStageScreenInteract] = useState(false);
   const [sustainedMotion, setSustainedMotion] = useState(null); // 01王道应援与落ちサビ保持态（点击保持、再点取消！）
   const sustainedMotionRef = useRef(sustainedMotion);
   sustainedMotionRef.current = sustainedMotion;
@@ -343,13 +339,6 @@ export default function App() {
     [phase, currentSong, audioSourcePref, resolveStageDockSource]
   );
 
-  const isBiliStageEmbed = Boolean(
-    phase === 'live' &&
-      dockOnStage &&
-      stageDockSource?.kind === 'embed-bili' &&
-      (stageDockSource.bvid || stageDockSource.aid)
-  );
-
   const showToast = useCallback((msg) => {
     setToast(msg);
     window.clearTimeout(window.__toastTimer);
@@ -448,19 +437,6 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setCurrentBpm(currentSong?.bpm || config.localBpm || 175);
   }, [currentSong?.bpm, config.localBpm]);
-
-  useEffect(() => {
-    const eng = engineRef.current;
-    if (!eng) return;
-    if (isBiliStageEmbed) {
-      eng.bindStageEmbedElements(embedCameraRef.current, embedPlaneRef.current);
-      eng.setStageEmbedActive(true);
-    } else {
-      eng.setStageEmbedActive(false);
-      eng.bindStageEmbedElements(null, null);
-      setStageScreenInteract(false);
-    }
-  }, [isBiliStageEmbed]);
 
   // 同步特效强度与荧光棒色/双棒模式
   useEffect(() => {
@@ -702,12 +678,47 @@ export default function App() {
       } else if (ev.kind === 'kabeko_block') {
         audioEngine.playSfx('elbow_clash');
         showToast('🧱 壁子人墙死死顶住了你！按 B / 点「💪 开肘」强行劈开！');
+      } else if (ev.kind === 'lift_base_blocked') {
+        audioEngine.playSfx('elbow_clash');
+        showToast('🧱 起飞底座被壁子拦住了！快按 B / 点「💪 开肘」指挥底座肘开！（继续硬顶会被肘翻坠落！）');
+        pushCrowdShout('壁子拦住起飞底座了！！快按 B 开肘冲开！！🧱');
+      } else if (ev.kind === 'lift_base_toppled') {
+        audioEngine.playSfx('floor_slam');
+        audioEngine.playSfx('elbow_clash');
+        setActiveFloorEvent(null);
+        showToast('💥 底座被壁子狠狠肘翻！起飞者当场被迫高空坠落！！');
+        pushCrowdShout('うわあああ底座被壁子肘翻了！！起飞的摔下来了！！💥');
+        setHudState((prev) => ({
+          ...prev,
+          combo: 0,
+          judge: { grade: '💥 底座被肘坠落!', color: '#ef4444', ts: Date.now() },
+        }));
+      } else if (ev.kind === 'npc_lift_fall') {
+        audioEngine.playSfx('floor_slam');
+        pushCrowdShout(`💥 前排「${ev.brand || '宴'}」起飞底座被壁子肘翻！起飞者当场高空坠落！！`);
       } else if (ev.kind === 'monkey_charge') {
-        pushCrowdShout('🐒 后区猴子成群暴走冲向前排！！壁子紧急封堵！！');
+        pushCrowdShout('🔥 后区「宴 / 空」厄介趁浪冲向前排！！壁子紧急封堵！！');
       } else if (ev.kind === 'monkey_clash') {
         audioEngine.playSfx('elbow_clash');
-        pushCrowdShout('💥 炸裂！前管＆壁子 和 后区猴子 在最前互相肘击干起来了！！');
+        pushCrowdShout('💥 炸裂！前管＆壁子 和 后区「宴 / 空」厄介 在最前互相肘击干起来了！！');
       }
+    };
+    eng.onMoshStrikeHit = ({ moveId, hitCount }) => {
+      audioEngine.playSfx(moveId === 'hc_floorpunch' ? 'floor_slam' : 'elbow_clash');
+      const bonus = hitCount * 150;
+      setHudState((prev) => ({
+        ...prev,
+        score: prev.score + bonus,
+        combo: prev.combo + hitCount,
+        maxCombo: Math.max(prev.maxCombo, prev.combo + hitCount),
+        judge: { grade: `💥 HIT ×${hitCount} (+${bonus})`, color: '#facc15', ts: Date.now() },
+      }));
+      pushCrowdShout(`💥 莫什正面击中场内 ${hitCount} 名猛男！！オラオラ！！`);
+    };
+    eng.onMoshBodyCheck = () => {
+      audioEngine.playSfx('elbow_clash');
+      showToast('💥 死墙中心正面肉搏对撞！被猛男狠狠顶飞半步！！');
+      pushCrowdShout('うおおお正面撞上了！！最高！！💥');
     };
     eng.onKobushiSlam = () => {
       audioEngine.playSfx('kobushi_slam');
@@ -1243,8 +1254,17 @@ export default function App() {
         window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 9200);
       } else if (item.id === 'dogeza_kecha') {
         showToast('🙇 土下座跪地祈祷！极低视角虔诚膜拜！');
-      } else if (['thundersnake', 'dragoon_spear', 'muramasa', 'zensnake', 'rosario', 'amaterasu', 'romance', 'oad'].includes(item.id)) {
+      } else if (['thundersnake', 'dragoon_spear', 'muramasa', 'zensnake'].includes(item.id)) {
+        const curCam = CAMERA_MODES[camModeIdx]?.id;
+        if (curCam === 'fp') {
+          const tpIdx = CAMERA_MODES.findIndex((m) => m.id === 'tp');
+          if (tpIdx >= 0) setCamModeIdx(tpIdx);
+        }
+        showToast(`✨ 1:1 复刻地下艺「${item.label}」开打！已切换三人称观赏全身动作（按 C 可随时切回主観）`);
+      } else if (['rosario', 'amaterasu', 'romance', 'oad'].includes(item.id)) {
         showToast(`✨ 触发地下艺：${item.label}！（开圈期间圈内观众同步跟打！）`);
+      } else if (item.id === 'elbow_push' && activeFloorEventRef.current === 'lift') {
+        showToast('💪 已指挥起飞底座强行开肘，劈开壁子人墙！！');
       }
 
       const gained = Math.round((item.points || 100) * judge.mult);
@@ -1844,33 +1864,10 @@ export default function App() {
           />
         ))}
 
-      {/* 3D 舞台 LED 主屏精确嵌合层（纯 2D 60fps 定位在透明 WebGL 画布之下，WebGL 像素级深度镂空精准裁出 3D 屏幕梯形并让 3D 偶像/人群立于视频前方！） */}
-      {isBiliStageEmbed && (
-        <div className={`stage-embed-backdrop ${stageScreenInteract ? 'is-interactive' : ''}`}>
-          <div ref={embedPlaneRef} className="stage-embed-plane">
-            <iframe
-              key={`stage-bili-${stageDockSource.bvid || stageDockSource.aid}-${stageDockSource.page || 1}`}
-              src={buildBiliEmbedUrl({
-                bvid: stageDockSource.bvid,
-                aid: stageDockSource.aid,
-                page: stageDockSource.page || 1,
-                autoplay: true,
-              })}
-              frameBorder="0"
-              allow="autoplay; encrypted-media; fullscreen"
-              allowFullScreen
-              referrerPolicy="no-referrer-when-downgrade"
-              title={stageDockSource.title || '3D 舞台大屏 B站官方 MV'}
-              style={{ display: 'block', width: '100%', height: '100%', border: 0, background: '#05060f' }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* 全屏常驻 3D 舞台画布（支持鼠标/多指触控独立拖拽转头环顾！当开启「操作大屏」时透传点击给舞台 LED 内的 B站播放器） */}
+      {/* 全屏常驻 3D 舞台画布（原生 WebGL 渲染 + 捕获标签页直贴真 3D LED 大屏，零抖动不遮挡 3D 偶像！） */}
       <div
         ref={viewportRef}
-        className={`stage-viewport ${isBiliStageEmbed && stageScreenInteract ? 'embed-interact' : ''}`}
+        className="stage-viewport"
         onPointerDown={(e) => {
           if (phase !== 'live' && phase !== 'se') return;
           if (pointerLookRef.current.active) return;
@@ -2016,27 +2013,6 @@ export default function App() {
           audioSourcePref={audioSourcePref}
           onSwitchAudioSource={handleSwitchAudioSource}
           onLiveTapBpm={handleLiveTapBpm}
-          dockOnStage={dockOnStage}
-          onToggleDockOnStage={() => {
-            setDockOnStage((v) => {
-              const next = !v;
-              if (!next) setStageScreenInteract(false);
-              showToast(
-                next
-                  ? '📺 已精准嵌合至 3D 舞台 LED 主大屏！3D 偶像立体立于视频前方，点「操作大屏」可直接点播！'
-                  : '📌 已收回左上角浮窗播放！'
-              );
-              return next;
-            });
-          }}
-          stageScreenInteract={stageScreenInteract}
-          onToggleStageScreenInteract={() => {
-            setStageScreenInteract((v) => {
-              const next = !v;
-              showToast(next ? '🖱 已解锁舞台大屏点击（直接点大屏上的 ▶/音量），点完再点「锁回视角」' : '🔒 已恢复 3D 现场自由转头操控！');
-              return next;
-            });
-          }}
           uoSpinActive={uoSpinActive}
           onUoSpin={handleUoSpin}
           onAddCirclePeople={handleAddCirclePeople}
