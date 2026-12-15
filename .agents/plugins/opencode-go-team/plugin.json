@@ -1,4 +1,0 @@
-{
-  "name": "opencode-go-team",
-  "description": "项目级多模型高低搭配插件：由 Antigravity 强模型定框架与终审，通过 OpenCode Go (DeepSeek V4.1 Flash / GLM 等) 执行编码与独立 Diff 审查。"
-}
