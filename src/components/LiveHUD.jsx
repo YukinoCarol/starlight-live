@@ -1414,7 +1414,16 @@ export default function LiveHUD({
                 )}
 
                 {/* 动态情景连携条（开圈专属自由整活控制台 / 莫什 / 压缩 / 空中连携 / 杆位专属！） */}
-                {activeFloorEvent === 'mosh' ? (
+                {activeFloorEvent === 'mass_masai' ? (
+                  <div className="context-combo-bar combo-chain-bar">
+                    <span style={{ fontSize: 10, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>
+                      ⚡ 全体马赛中 · 随 BPM 错落高跳指出!
+                    </span>
+                    <button className="masai-chip hold" onClick={() => onAction({ id: 'mass_lift', label: '🙌 全体起飞', points: 350 })}>🙌 叠加全体起飞</button>
+                    <button className="masai-chip on" onClick={() => onAction({ id: 'mass_surf', label: '🌊 全体冲浪', points: 350 })}>🌊 叠加全体冲浪</button>
+                    <button className="masai-chip" onClick={onEndFloorEvent}>× 停止</button>
+                  </div>
+                ) : activeFloorEvent === 'mosh' ? (
                   <div className="context-combo-bar combo-chain-bar">
                     <button className="masai-chip hold" onClick={() => onAction({ id: 'wall_of_death', label: '🧱 开死墙 / WOD', points: 340 })}>🧱 开死墙</button>
                     <button className="masai-chip tate-on" onClick={() => onAction({ id: 'center_aiaiai', label: '🫶 名古屋式アイアイ', points: 340 })}>🫶 名古屋2小节</button>

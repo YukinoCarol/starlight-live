@@ -212,6 +212,7 @@ export class LiveStageEngine {
       secBusyCount: 0,
       secTotalCount: 0,
       npcEjectedCount: 0,
+      massMasaiActive: false,
     };
     this.impactShakeTimer = 0;
     this.impactShakeAmp = 0;
@@ -682,6 +683,10 @@ export class LiveStageEngine {
     this.crowdSystem.triggerMassLift(dur);
   }
 
+  triggerMassMasai(dur = 16.0) {
+    this.crowdSystem.triggerMassMasai(dur);
+  }
+
   getCrowdStats() {
     return this.crowdStats;
   }
@@ -993,6 +998,12 @@ export class LiveStageEngine {
     } else if (actionId === 'mass_lift') {
       this.crowdSystem.triggerMassLift(12.0);
       startSeamlessPose('lift', 10.5);
+    } else if (actionId === 'mass_masai') {
+      this.crowdSystem.triggerMassMasai(16.0);
+      this.specialPose = { type: null, timer: 0 };
+      if (this.jumpOffset <= 0.1) {
+        this.jumpVel = 7.2;
+      }
     } else if (actionId === 'highfive') {
       this.spawnShockwave({ x: this.playerPos.x, y: (this.area?.elevation || 0) + 1.35, z: this.playerPos.z - 0.35 }, '#facc15', 1.35);
     } else if (actionId === 'hardcore_pit') {
@@ -2370,6 +2381,7 @@ export class LiveStageEngine {
       this.crowdStats.secBusyCount = res.secBusyCount || 0;
       this.crowdStats.secTotalCount = res.secTotalCount || 0;
       this.crowdStats.npcEjectedCount = res.npcEjectedCount || 0;
+      this.crowdStats.massMasaiActive = Boolean(res.massMasaiActive);
     }
   }
 

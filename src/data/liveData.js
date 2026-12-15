@@ -1045,6 +1045,7 @@ export const MOTION_CATEGORIES = [
       { id: 'center_aiaiai', label: '🫶 名古屋アイ', sub: '精准两小节蹲起指天', requiresFloor: true, requiresUnrestricted: true, points: 340 },
       { id: 'mass_lift', label: '🙌 全体起飞', sub: '十人波浪升空大爆发', requiresFloor: true, requiresUnrestricted: true, points: 350 },
       { id: 'mass_surf', label: '🌊 全体冲浪', sub: '六人连续横躺滚海', requiresFloor: true, requiresUnrestricted: true, points: 350 },
+      { id: 'mass_masai', label: '⚡ 全体马赛', sub: '全场随BPM错落起跳指出', requiresFloor: true, requiresUnrestricted: false, points: 320 },
       { id: 'lift', label: '🙌 踩背起飞', sub: '底座托举 · 遇壁按B肘', requiresFloor: true, requiresUnrestricted: true, points: 300 },
       { id: 'elbow_push', label: '💪 开肘推开', sub: '双肘劈开人群 (B)', requiresFloor: true, requiresUnrestricted: false, points: 160 },
       { id: 'highfive', label: '✋ 激情击掌', sub: '与周围同担击掌沸腾', requiresFloor: true, requiresUnrestricted: false, points: 160 },
@@ -1069,6 +1070,7 @@ export const SHORTCUT_OPTIONS = [
   { id: 'dragoon_spear', label: '🐉 龙矛', points: 265 },
   { id: 'muramasa', label: '⚔ 村正', points: 275 },
   { id: 'zensnake', label: '🐍 禅蛇', points: 290 },
+  { id: 'mass_masai', label: '⚡ 全体马赛', points: 320 },
   { id: 'send_heart', label: '♡ 比心', points: 180 },
 ];
 

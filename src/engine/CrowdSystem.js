@@ -402,6 +402,7 @@ export class CrowdSystem {
     this.lastCompressPhase = '';
     this.lastMassLiftPhase = '';
     this.massSurfTimer = 0;
+    this.massMasaiTimer = 0;
     this.massLiftTimer = 0;
     this.massLiftElapsed = 0;
     this.massLiftDuration = 12.0;
@@ -887,6 +888,13 @@ export class CrowdSystem {
     this.onCrowdEventLabel?.('🌊 全场「宴 / 空」大字T 集体冲浪潮爆发！！安保彻底管不过来了！！');
   }
 
+  // 触发全场 BPM 错落起伏马赛指出（全场精模 + 200+ 内场观众海原地高跳指差し！）
+  triggerMassMasai(duration = 16.0) {
+    if (this.crowdMode !== 'normal') this.setMode('normal', 0);
+    this.massMasaiTimer = duration;
+    this.onCrowdEventLabel?.('⚡ 全场集体マサイ爆发！！所有人按 BPM 错落起伏高跳指差し！！');
+  }
+
   // 触发全体大起飞（分阶段：底座集结蹲身 → 波浪式错峰陆续升空 1→3→6→10人 → 天际满员大爆发 → 平滑下肩！）
   triggerMassLift(duration = 12.0) {
     this.massLiftDuration = duration;
@@ -1074,6 +1082,7 @@ export class CrowdSystem {
       this.circleWotageiMove = null;
       this.circleWotageiTimer = 0;
       this.lastOpenCirclePhase = '';
+      this.massMasaiTimer = 0;
     } else if (!['circle_cw', 'circle_ccw', 'wall_of_death', 'center_aiaiai'].includes(mode)) {
       this.circleOpenedSession = false;
       this.lastOpenCirclePhase = '';
@@ -1335,8 +1344,12 @@ export class CrowdSystem {
   }) {
     if (!this.venue || !this.legsInst) return { isEscorting: false };
 
+    this.massMasaiTimer = Math.max(0, this.massMasaiTimer - dt);
     const isChorus = sectionId === 'chorus1' || sectionId === 'final' || sectionId === 'outro';
     const isWildFloor = (this.unrestricted || this.monkeyCraziness >= 2) && mode === 'live';
+    const bpmNow = Math.max(120, Math.min(220, this.currentBpm || 180));
+    const masaiHz = (bpmNow / 60) * 0.5;
+    const isMassMasai = this.massMasaiTimer > 0 && mode === 'live';
     const floorArea = this.venue.areas[0];
     const [zMin, zMax] = floorArea.zRange;
     const pitCenterZ = Math.min(zMax - 2.6, zMin + 5.6);
@@ -1549,9 +1562,9 @@ export class CrowdSystem {
           // 哪怕地狱厄介也不频繁盲冲，冷却保持 22~32 秒，主要靠压缩/冲浪/起飞自然触发前排冲突！
           this.monkeyRaidCooldown = this.monkeyCraziness >= 3 ? 22.0 + Math.random() * 10.0 : 32.0 + Math.random() * 12.0;
         }
-      } else if (this.crowdMode === 'normal' && this.monkeyCraziness >= 2 && this.managerAttitude >= 2) {
-        // 当压缩推到前排、或冲浪/起飞潮冲到最前时自然触发一次前排互肘冲突！
-        const compressHittingFront = this.autoEvent?.type === 'compress' && (this.autoEvent.elapsed || 0) > 2.6;
+      } else if ((this.crowdMode === 'normal' || this.crowdMode === 'compress') && this.monkeyCraziness >= 2 && this.managerAttitude >= 2) {
+        // 当玩家主动触发压缩推到前排、或冲浪/起飞潮冲到最前时自然触发一次前排互肘冲突！
+        const compressHittingFront = this.crowdMode === 'compress' && this.moshElapsed > 2.6;
         const surfHittingFront = this.npcSurfers.some((s) => s.active && !s.caughtByGuard && s.z < zMin + 2.2);
         this.monkeyRaidCooldown -= dt;
         if ((compressHittingFront || surfHittingFront) && this.monkeyRaidCooldown <= 12.0) {
@@ -1581,16 +1594,23 @@ export class CrowdSystem {
           } else if (craziness >= 2 || (this.unrestricted && craziness >= 1)) {
             pool = [
               { type: 'wild_masai', label: '周囲：后区猴子暴走マサイ乱舞！！' },
-              { type: 'compress', label: '周囲：后区疯狂向前压缩！！' },
-              { type: 'mini_circle', label: '周囲：后区猴子自发开圈サークル ↻' },
+              { type: 'wild_masai', label: '周囲：全场齐跳マサイ指差し！！' },
               { type: 'twostep', label: '周囲：フロア一斉ツーステ！！' },
+              { type: 'oshijump', label: '周囲：息ぴったり推しジャン' },
+              { type: 'furicopy_wave', label: '周囲：全体振りコピ同調中' },
+              { type: 'kecha_wave', label: '周囲：フロア一斉ケチャ！！' },
             ];
             if (this.autoLiftEnabled) {
               pool.push({ type: 'multi_lift', label: '周囲：后区多点同时起飞リフト！！🙌' });
             }
+            if (craziness >= 2) {
+              pool.push({ type: 'wild_masai', label: '周囲：高疯狂度暴走マサイ乱舞！！' });
+            }
             if (craziness >= 3) {
-              pool.push({ type: 'mosh', label: '周囲：地狱厄介自发全员モッシュ对撞！！⚔' });
-              pool.push({ type: 'compress', label: '周囲：后区全员暴冲压缩抢杆！！' });
+              pool.push({ type: 'wild_masai', label: '周囲：地狱厄介疯狂マサイ连跳！！' });
+              if (this.autoLiftEnabled) {
+                pool.push({ type: 'multi_lift', label: '周囲：多点リフト连发！！🙌' });
+              }
             }
           } else if (craziness === 1) {
             pool = [
@@ -2360,6 +2380,92 @@ export class CrowdSystem {
       let torsoYaw = 0;
       let poseSolvedByIK = false;
       let usingExactRig = false;
+
+      // ==================== ⚡ 全体马赛 (mass_masai)：全场精模原地按 BPM 错落高跳并干脆指差し！ ====================
+      const isMassMasaiLifted =
+        (this.massLiftTimer > 0 && this.massLiftSet.has(idx)) ||
+        (this.autoEvent?.type === 'multi_lift' && this.autoEvent?.liftSet?.has(idx));
+      const isRaidClashing =
+        fan.role === 'monkey' && raidRaidersSet.has(fan) && this.monkeyRaid && this.monkeyRaid.phase !== 'retreat';
+      const mgrRaidClashing =
+        fan.role === 'manager' &&
+        fan.managerRank < activeMgrCount &&
+        this.monkeyRaid?.phase === 'clash' &&
+        Math.abs(fan.baseX - this.monkeyRaid.targetX) < 2.6;
+      if (
+        isMassMasai &&
+        fan.role !== 'security' &&
+        fan.role !== 'staff' &&
+        fan.brawlTimer <= 0 &&
+        fan.fallTimer <= 0 &&
+        !isMassMasaiLifted &&
+        !isRaidClashing &&
+        !mgrRaidClashing
+      ) {
+        const stagger = (((idx * 0.19) % 1) + 1) % 1;
+        const raw = elapsed * masaiHz + stagger;
+        const hopIdx = Math.floor(raw);
+        const u = raw - hopIdx;
+        let masaiY = fan.baseY;
+        let kneeBend = 0;
+        let airT = -1;
+        let torsoYawM = 0;
+
+        if (u < 0.15) {
+          masaiY -= Math.sin((u / 0.15) * Math.PI) * 0.10;
+          kneeBend = 0.42;
+        } else if (u <= 0.88) {
+          airT = (u - 0.15) / 0.73;
+          const hopH = 4 * airT * (1 - airT) * (0.76 + (idx % 4) * 0.13);
+          masaiY += hopH;
+          kneeBend = 0.06 + Math.max(0, 0.5 - Math.abs(airT - 0.5)) * 0.14;
+        } else {
+          masaiY -= Math.sin(((u - 0.88) / 0.12) * Math.PI) * 0.09;
+          kneeBend = 0.38;
+        }
+
+        fan.leftArm.shoulder.rotation.set(0.45, 0, -0.08);
+        fan.leftArm.elbow.rotation.set(1.32, 0, 0);
+        fan.rightArm.shoulder.rotation.set(0.5, 0, 0.06);
+        fan.rightArm.elbow.rotation.set(1.15, 0, 0);
+        fan.leftLeg.hip.rotation.set(kneeBend * 0.55, 0, 0);
+        fan.leftLeg.knee.rotation.set(-kneeBend * 1.1, 0, 0);
+        fan.rightLeg.hip.rotation.set(kneeBend * 0.55, 0, 0);
+        fan.rightLeg.knee.rotation.set(-kneeBend * 1.1, 0, 0);
+
+        if (airT >= 0) {
+          fan.leftLeg.hip.rotation.set(0.08, 0, 0);
+          fan.leftLeg.knee.rotation.set(-0.14, 0, 0);
+          fan.rightLeg.hip.rotation.set(0.08, 0, 0);
+          fan.rightLeg.knee.rotation.set(-0.14, 0, 0);
+          if (airT > 0.14 && airT < 0.84) {
+            torsoYawM = -0.20;
+            const evenHop = (((hopIdx % 2) + 2) % 2) === 0;
+            if (evenHop && airT < 0.4) {
+              const pump = airT / 0.4;
+              fan.rightArm.shoulder.rotation.set(2.48 + Math.sin(pump * Math.PI) * 0.18, 0, 0.16);
+              fan.rightArm.elbow.rotation.set(0.34 - pump * 0.22, 0, 0);
+            } else {
+              fan.rightArm.shoulder.rotation.set(1.98, 0, 0.05);
+              fan.rightArm.elbow.rotation.set(0.04, 0, 0);
+            }
+          }
+        }
+
+        const mAlpha = 1 - Math.exp(-6.5 * dt);
+        fan.curX += (fan.baseX - fan.curX) * mAlpha;
+        fan.curZ += (fan.baseZ - fan.curZ) * mAlpha;
+        if (fan.curLiftH > 0.005) fan.curLiftH *= Math.exp(-7.0 * dt);
+        fan.torsoPivot.rotation.set(0, torsoYawM, 0);
+        if (fan.exactRig) {
+          fan.bodyGroup.visible = true;
+          fan.exactRig.group.visible = false;
+        }
+        fan.root.position.set(fan.curX, masaiY, fan.curZ);
+        fan.root.rotation.y = 0;
+        if (masaiY > 0.32) airborneCount++;
+        return;
+      }
 
       // 检查是否被玩家动作涟漪传染！
       let contagionType = null;
@@ -3302,7 +3408,31 @@ export class CrowdSystem {
           if (d < 8.5 && this.contagion.age * 10 > d) localContagion = this.contagion.type;
         }
 
-        if (activeEventType === 'open_circle') {
+        if (isMassMasai) {
+          // ⚡ 全体马赛：200+ 内场观众海严格原地按 BPM 错落起伏高跳并朝舞台笔直指差し！
+          x = m.baseX;
+          z = m.baseZ;
+          y = m.baseY;
+          const stagger = (((i * 0.13) % 1) + 1) % 1;
+          const raw = elapsed * masaiHz + stagger;
+          const u = raw - Math.floor(raw);
+          if (u < 0.15) {
+            y -= Math.sin((u / 0.15) * Math.PI) * 0.10;
+          } else if (u <= 0.88) {
+            const airT = (u - 0.15) / 0.73;
+            const hopH = 4 * airT * (1 - airT) * (0.66 + (i % 4) * 0.106);
+            y += hopH;
+            armPitch = airT > 0.1 && airT < 0.9 ? -1.22 : -0.55;
+            armRoll = -0.05;
+          } else {
+            y -= Math.sin(((u - 0.88) / 0.12) * Math.PI) * 0.08;
+          }
+          yaw = 0;
+          m.pushX = 0;
+          m.pushZ = 0;
+          m.velX = 0;
+          m.velZ = 0;
+        } else if (activeEventType === 'open_circle') {
           // 200+ 内场海随开圈过程波浪式向外退散，形成壮观的大圆外圈观众墙面向圆心助威！
           const dx = m.baseX;
           const dz = m.baseZ - pitCenterZ;
@@ -3554,6 +3684,7 @@ export class CrowdSystem {
       secBusyCount,
       secTotalCount: activeSecCount,
       npcEjectedCount: this.npcEjectedCount,
+      massMasaiActive: this.massMasaiTimer > 0,
     };
   }
 
@@ -3574,5 +3705,6 @@ export class CrowdSystem {
     this.pitRingMesh = null;
     this.instMeta = [];
     this.legsInst = null;
+    this.massMasaiTimer = 0;
   }
 }

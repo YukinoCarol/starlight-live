@@ -24,7 +24,10 @@ const DEFAULT_BASE_URL = 'https://opencode.ai/inference/go/openai/v1';
 // ---------------------------------------------------------------------------
 function loadProjectEnv(projectRoot) {
   const env = { ...process.env };
+  const homeDir = os.homedir();
   const candidates = [
+    path.join(homeDir, '.gemini', 'config', 'plugins', 'opencode-go-team', '.env.opencode'),
+    path.join(homeDir, '.config', 'opencode', '.env.opencode'),
     path.join(projectRoot, '.env.opencode'),
     path.join(projectRoot, '.env.local'),
   ];
@@ -58,10 +61,13 @@ function resolveCommand(cmd) {
     const npmBin = process.env.APPDATA ? path.join(process.env.APPDATA, 'npm') : '';
     const exePath = npmBin ? path.join(npmBin, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe') : '';
     if (exePath && fs.existsSync(exePath)) return { bin: exePath, useShell: false };
-    const cmdPath = npmBin ? path.join(npmBin, 'opencode.cmd') : '';
-    if (cmdPath && fs.existsSync(cmdPath)) return { bin: cmdPath, useShell: true };
   }
-  return { bin: cmd, useShell: true };
+  if (cmd === 'git') {
+    for (const p of ['C:\\Program Files\\Git\\cmd\\git.exe', 'C:\\Program Files\\Git\\bin\\git.exe']) {
+      if (fs.existsSync(p)) return { bin: p, useShell: false };
+    }
+  }
+  return { bin: cmd, useShell: false };
 }
 
 function runProcess(cmd, args, { cwd, env, timeoutMs = 240_000 } = {}) {
@@ -165,6 +171,7 @@ async function runOpenCodeCli({ projectRoot, env, model, promptBody, shortInstru
   fs.writeFileSync(tmpFile, promptBody, 'utf8');
   try {
     const args = ['run', '--pure', '--dir', projectRoot, '--model', model, '--auto'];
+    if (env.OPENCODE_ATTACH_URL) args.push('--attach', env.OPENCODE_ATTACH_URL);
     if (agent) args.push('--agent', agent);
     args.push(`--file=${tmpFile}`);
     for (const f of attachFiles) {

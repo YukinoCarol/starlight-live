@@ -1011,6 +1011,7 @@ export default function App() {
           secBusyCount: cStats.secBusyCount || 0,
           secTotalCount: cStats.secTotalCount || 0,
           npcEjectedCount: cStats.npcEjectedCount || 0,
+          massMasaiActive: Boolean(cStats.massMasaiActive),
         }));
         const mUi = engineRef.current?.getMasaiUiState();
         if (mUi) setMasaiUi({ ...mUi });
@@ -1166,6 +1167,9 @@ export default function App() {
         audioEngine.playSfx('highfive');
       } else if (item.id === 'hardcore_pit' || item.id === 'mosh') {
         audioEngine.playSfx('pit_roar');
+      } else if (item.id === 'mass_masai') {
+        audioEngine.playSfx('pit_roar');
+        audioEngine.playSfx('jump');
       } else if (item.id === 'hc_spinkick') {
         audioEngine.playSfx('kick_whoosh');
       } else if (item.id === 'hc_floorpunch') {
@@ -1244,6 +1248,17 @@ export default function App() {
         setActiveFloorEvent('lift');
         window.clearTimeout(window.__floorEvTimer);
         window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 12200);
+      } else if (item.id === 'mass_masai') {
+        const curCamId = CAMERA_MODES[camModeIdxRef.current]?.id;
+        if (curCamId === 'fp') {
+          const overviewIdx = CAMERA_MODES.findIndex((m) => m.id === 'overview');
+          if (overviewIdx >= 0) setCamModeIdx(overviewIdx);
+        }
+        setActiveFloorEvent('mass_masai');
+        showToast('⚡ 全体マサイ爆发！全场观众随 BPM 错落起伏原地奋力指出！！');
+        pushCrowdShout('全体マサイだあああ！！みんなで指差し高跳び！！⚡');
+        window.clearTimeout(window.__floorEvTimer);
+        window.__floorEvTimer = window.setTimeout(() => setActiveFloorEvent(null), 16200);
       } else if (item.id === 'highfive') {
         showToast('✋ 与周围同担激情击掌！！全场氛围瞬间拉满！');
         pushCrowdShout('イェーイ！！ハイタッチ最高！！✋');
