@@ -79,6 +79,76 @@ function createTagSprite(text, bg = 'rgba(180, 130, 20, 0.9)', fg = '#fef08a') {
   return sprite;
 }
 
+function applyPresetMasaiArmPose(fan, hopIdx, airT, opts = {}) {
+  const evenHop = (((hopIdx % 2) + 2) % 2) === 0;
+  let torsoPitch = 0;
+  let torsoYaw = 0;
+
+  if (evenHop) {
+    // 第 1 下：先用力往上甩抛（振り上げ raise）
+    if (airT <= 0.24) {
+      const t = Math.max(0, Math.min(1, airT / 0.24));
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      const whip = Math.sin(t * Math.PI) * 0.16;
+      fan.rightArm.shoulder.rotation.set(0.24 + (3.04 - 0.24) * easeOut + whip, 0, 0.12 - 0.02 * easeOut);
+      fan.rightArm.elbow.rotation.set(1.52 - (1.52 - 0.05) * easeOut, 0, 0);
+      torsoPitch = 0.05 * easeOut;
+      torsoYaw = -0.08 * easeOut;
+    } else if (airT <= 0.74) {
+      const p = (airT - 0.24) / 0.50;
+      fan.rightArm.shoulder.rotation.set(3.04 + Math.sin(p * Math.PI) * 0.10, 0, 0.10);
+      fan.rightArm.elbow.rotation.set(0.05, 0, 0);
+      torsoPitch = 0.05;
+      torsoYaw = -0.08;
+    } else {
+      const t = Math.max(0, Math.min(1, (airT - 0.74) / 0.26));
+      const e = t * t * (3 - 2 * t);
+      fan.rightArm.shoulder.rotation.set(3.04 + (0.35 - 3.04) * e, 0, 0.10 + 0.02 * e);
+      fan.rightArm.elbow.rotation.set(0.05 + (1.42 - 0.05) * e, 0, 0);
+      torsoPitch = 0.05 * (1 - e);
+      torsoYaw = -0.08 * (1 - e);
+    }
+  } else {
+    // 第 2 下：再用力向前指出（指差し point）
+    if (airT <= 0.18) {
+      const t = Math.max(0, Math.min(1, airT / 0.18));
+      const snap = 1 - Math.pow(1 - t, 3);
+      const targetShX = 2.06 + (1 - t) * 0.12;
+      fan.rightArm.shoulder.rotation.set(0.24 + (targetShX - 0.24) * snap, 0, 0.12 - 0.08 * snap);
+      fan.rightArm.elbow.rotation.set(1.52 - 1.48 * snap, 0, 0);
+      torsoPitch = -0.08 * snap;
+      torsoYaw = -0.22 * snap;
+    } else if (airT <= 0.80) {
+      fan.rightArm.shoulder.rotation.set(2.02, 0, 0.04);
+      fan.rightArm.elbow.rotation.set(0.04, 0, 0);
+      torsoPitch = -0.08;
+      torsoYaw = -0.22;
+    } else {
+      const t = Math.max(0, Math.min(1, (airT - 0.80) / 0.20));
+      const e = t * t * (3 - 2 * t);
+      fan.rightArm.shoulder.rotation.set(2.02 + (0.30 - 2.02) * e, 0, 0.04 + 0.08 * e);
+      fan.rightArm.elbow.rotation.set(0.04 + (1.45 - 0.04) * e, 0, 0);
+      torsoPitch = -0.08 * (1 - e);
+      torsoYaw = -0.22 * (1 - e);
+    }
+  }
+
+  if (opts.keepLeftRailGrip && typeof opts.solveLeftRail === 'function') {
+    const isHighJump = opts.isHighJump !== undefined ? opts.isHighJump : airT > 0.12 && airT < 0.88;
+    if (isHighJump) {
+      fan.leftArm.shoulder.rotation.set(0.24, 0, -0.12);
+      fan.leftArm.elbow.rotation.set(1.52, 0, 0);
+    } else {
+      opts.solveLeftRail(fan);
+    }
+  } else {
+    fan.leftArm.shoulder.rotation.set(0.24, 0, -0.12);
+    fan.leftArm.elbow.rotation.set(1.52, 0, 0);
+  }
+
+  return { torsoPitch, torsoYaw };
+}
+
 function buildHeroFan({
   shirtTex,
   shirtColor,
@@ -2409,6 +2479,7 @@ export class CrowdSystem {
         let masaiY = fan.baseY;
         let kneeBend = 0;
         let airT = -1;
+        let torsoPitchM = 0;
         let torsoYawM = 0;
 
         if (u < 0.15) {
@@ -2424,10 +2495,6 @@ export class CrowdSystem {
           kneeBend = 0.38;
         }
 
-        fan.leftArm.shoulder.rotation.set(0.45, 0, -0.08);
-        fan.leftArm.elbow.rotation.set(1.32, 0, 0);
-        fan.rightArm.shoulder.rotation.set(0.5, 0, 0.06);
-        fan.rightArm.elbow.rotation.set(1.15, 0, 0);
         fan.leftLeg.hip.rotation.set(kneeBend * 0.55, 0, 0);
         fan.leftLeg.knee.rotation.set(-kneeBend * 1.1, 0, 0);
         fan.rightLeg.hip.rotation.set(kneeBend * 0.55, 0, 0);
@@ -2438,25 +2505,20 @@ export class CrowdSystem {
           fan.leftLeg.knee.rotation.set(-0.14, 0, 0);
           fan.rightLeg.hip.rotation.set(0.08, 0, 0);
           fan.rightLeg.knee.rotation.set(-0.14, 0, 0);
-          if (airT > 0.14 && airT < 0.84) {
-            torsoYawM = -0.20;
-            const evenHop = (((hopIdx % 2) + 2) % 2) === 0;
-            if (evenHop && airT < 0.4) {
-              const pump = airT / 0.4;
-              fan.rightArm.shoulder.rotation.set(2.48 + Math.sin(pump * Math.PI) * 0.18, 0, 0.16);
-              fan.rightArm.elbow.rotation.set(0.34 - pump * 0.22, 0, 0);
-            } else {
-              fan.rightArm.shoulder.rotation.set(1.98, 0, 0.05);
-              fan.rightArm.elbow.rotation.set(0.04, 0, 0);
-            }
-          }
+          const pose = applyPresetMasaiArmPose(fan, hopIdx, airT);
+          torsoPitchM = pose.torsoPitch;
+          torsoYawM = pose.torsoYaw;
+        } else {
+          const pose = applyPresetMasaiArmPose(fan, hopIdx, 0);
+          torsoPitchM = pose.torsoPitch;
+          torsoYawM = pose.torsoYaw;
         }
 
         const mAlpha = 1 - Math.exp(-6.5 * dt);
         fan.curX += (fan.baseX - fan.curX) * mAlpha;
         fan.curZ += (fan.baseZ - fan.curZ) * mAlpha;
         if (fan.curLiftH > 0.005) fan.curLiftH *= Math.exp(-7.0 * dt);
-        fan.torsoPivot.rotation.set(0, torsoYawM, 0);
+        fan.torsoPivot.rotation.set(torsoPitchM, torsoYawM, 0);
         if (fan.exactRig) {
           fan.bodyGroup.visible = true;
           fan.exactRig.group.visible = false;
@@ -2503,7 +2565,7 @@ export class CrowdSystem {
           // 落ちサビ (isOchisabi)：全员最前管理同步进入【集体低频慢速马赛砸拳 / 全力ケチャ】！
           const rotGroup = Math.floor(elapsed / 3.6) % 3;
           const myRotTurn = fan.role === 'manager' && (fan.managerRank % 3 === rotGroup || (this.managerAttitude >= 3 && (fan.managerRank + 1) % 3 === rotGroup));
-          const collectiveChorusMasai = isChorus && (isActiveMgr || (isWildFloor && fan.wildFactor > 0.72));
+          const collectiveChorusMasai = isChorus && fan.role === 'manager' && isActiveMgr;
           const collectiveOchiMasai = isOchisabi && isActiveMgr && this.managerAttitude >= 1;
           const isDoingMasai =
             mode === 'live' &&
@@ -2512,6 +2574,7 @@ export class CrowdSystem {
           let railHop = 0;
           let masaiSquat = 0;
           let masaiAirT = 0;
+          let masaiJumpIdx = 0;
           let masaiPhaseKind = 'rail'; // 'rail' | 'straight_hop' | 'pump' | 'point' | 'wave_open' | 'ochi_slam'
 
           if (isDoingMasai) {
@@ -2530,11 +2593,8 @@ export class CrowdSystem {
             const phaseSeed = collectiveChorusMasai || collectiveOchiMasai ? fan.managerRank * 0.08 : fan.phase * 1.3;
             const rawCycle = elapsed * jumpFreq + phaseSeed;
             const jumpIdx = Math.floor(rawCycle);
+            masaiJumpIdx = jumpIdx;
             const u = rawCycle - jumpIdx;
-
-            // 8 跳丰富手部短语：振臂 → 振臂 → 干脆指差し → 笔直跳 → 举手摇摆レス乞い → 振臂 → 指差し → 笔直跳！
-            const MASAI_PATTERN = ['pump', 'pump', 'point', 'straight_hop', 'wave_open', 'pump', 'point', 'straight_hop'];
-            const stepInPhrase = (((jumpIdx + idx) % MASAI_PATTERN.length) + MASAI_PATTERN.length) % MASAI_PATTERN.length;
 
             if (u < 0.14) {
               masaiSquat = Math.sin((u / 0.14) * Math.PI) * 0.095;
@@ -2542,7 +2602,7 @@ export class CrowdSystem {
             } else if (u <= 0.91) {
               masaiAirT = (u - 0.14) / 0.77;
               railHop = 4 * masaiAirT * (1 - masaiAirT) * maxJumpH;
-              masaiPhaseKind = collectiveOchiMasai ? 'ochi_slam' : MASAI_PATTERN[stepInPhrase];
+              masaiPhaseKind = collectiveOchiMasai ? 'ochi_slam' : 'preset';
             } else {
               masaiSquat = Math.sin(((u - 0.91) / 0.09) * Math.PI) * 0.075;
               masaiPhaseKind = 'rail';
@@ -2597,49 +2657,47 @@ export class CrowdSystem {
             fan.rightArm.shoulder.rotation.set(1.85 - k, 0, 0.1);
             fan.rightArm.elbow.rotation.set(0.2, 0, 0);
           } else if (isDoingMasai && railHop > 0.06) {
-            torsoPitch = -0.03;
-            const liftBlend = Math.min(1, railHop / 0.24);
-            fan.leftArm.shoulder.rotation.set(0.45 * (1 - liftBlend) + 0.18 * liftBlend, 0, -0.05);
-            fan.leftArm.elbow.rotation.set(0.75 * (1 - liftBlend) + 0.42 * liftBlend, 0, 0);
-
-            if (masaiPhaseKind === 'pump') {
-              const upPulse = masaiAirT < 0.44
-                ? Math.sin((masaiAirT / 0.44) * Math.PI * 0.5)
-                : Math.cos(((masaiAirT - 0.44) / 0.56) * Math.PI * 0.5);
-              const snap = Math.pow(Math.max(0, upPulse), 0.78);
-              torsoYaw = -0.08 * snap;
-              fan.rightArm.shoulder.rotation.set(0.55 + snap * 2.18, 0, 0.06 + snap * 0.08);
-              fan.rightArm.elbow.rotation.set(1.22 - snap * 1.02, 0, 0);
-            } else if (masaiPhaseKind === 'point') {
-              let ptHold = 1;
-              if (masaiAirT < 0.22) {
-                const t = masaiAirT / 0.22;
-                ptHold = 1 - Math.pow(1 - t, 3);
-              } else if (masaiAirT > 0.78) {
-                const t = (masaiAirT - 0.78) / 0.22;
-                ptHold = 1 - t * t;
-              }
-              torsoPitch = -0.06 * ptHold;
-              torsoYaw = -0.22 * ptHold;
-              fan.rightArm.shoulder.rotation.set(0.68 + ptHold * 1.46, 0, 0.04);
-              fan.rightArm.elbow.rotation.set(1.15 * (1 - ptHold) + 0.03 * ptHold, 0, 0);
-            } else if (masaiPhaseKind === 'wave_open') {
-              // 滞空高举右手左右鲜明手振り（レス乞い招手动作，打破死板！）
-              const wv = Math.sin(elapsed * 16 + fan.phase);
-              torsoYaw = -0.10;
-              fan.rightArm.shoulder.rotation.set(2.55, 0, 0.22 + wv * 0.36);
-              fan.rightArm.elbow.rotation.set(0.28 + Math.abs(wv) * 0.18, 0, 0);
+            const masaiTorso = applyPresetMasaiArmPose(fan, masaiJumpIdx, masaiAirT, { keepLeftRailGrip: false });
+            torsoPitch = masaiTorso.torsoPitch;
+            torsoYaw = masaiTorso.torsoYaw;
+          } else if (fan.role === 'frontRail') {
+            // 纯良最前粉：绝不发疯跳大马赛！左手乖巧扶栏，右手甜美整齐跟打观演！
+            if (isOchisabi || contagionType === 'kecha') {
+              // 落ちサビ：前倾柔和全力ケチャ！
+              torsoPitch = -0.20;
+              solveRailGripArm(fan.leftArm, -1, torsoPitch);
+              const k = Math.sin(elapsed * 9.5) * 0.36;
+              fan.rightArm.shoulder.rotation.set(1.72 + k, 0, 0.12);
+              fan.rightArm.elbow.rotation.set(0.22, 0, 0);
+            } else if (isChorus) {
+              // 副歌：左手扶栏 + 右手大幅甜美振りコピ摆臂
+              torsoPitch = -0.10;
+              solveRailGripArm(fan.leftArm, -1, torsoPitch);
+              const swayF = Math.sin(beatPhase * Math.PI * 2);
+              torsoYaw = swayF * 0.08;
+              fan.rightArm.shoulder.rotation.set(2.15 + swayF * 0.42, 0, 0.18 + swayF * 0.38);
+              fan.rightArm.elbow.rotation.set(0.28, 0, 0);
             } else {
-              fan.rightArm.shoulder.rotation.set(0.22, 0, 0.06);
-              fan.rightArm.elbow.rotation.set(0.48, 0, 0);
+              // 主歌：左手扶栏 + 右手整齐挥棒打Call 或 胸前拍手
+              torsoPitch = -0.12;
+              solveRailGripArm(fan.leftArm, -1, torsoPitch);
+              if (Math.floor(elapsed / 4 + idx * 0.37) % 2 === 0) {
+                const rBeat = Math.max(0, Math.sin(beatPhase * Math.PI * 2));
+                fan.rightArm.shoulder.rotation.set(1.35 + rBeat * 1.15, 0, 0.12);
+                fan.rightArm.elbow.rotation.set(0.55 - rBeat * 0.35, 0, 0);
+              } else {
+                const cl = Math.abs(Math.sin(beatPhase * Math.PI * 2));
+                fan.rightArm.shoulder.rotation.set(1.28, -0.22, -0.10 + cl * 0.18);
+                fan.rightArm.elbow.rotation.set(1.22, 0, 0);
+              }
             }
           } else {
-            // 未起跳的轮休前管/杆位观众：左手稳握 1.12m 顶栏，右手随节拍交替做「节奏挥拍 / 拍手 / 前指 / 招手」，绝不僵直站桩！
-            const idleGesture = Math.floor(elapsed * 0.45 + idx) % 4;
+            // 轮休前管：左手稳握 1.12m 顶栏，右手随节拍干脆打点 / 指差し / 招手レス乞い。
+            const idleGesture = Math.floor(elapsed * 0.45 + idx) % 3;
             torsoPitch = -0.14 + Math.sin(elapsed * 4.2 + fan.phase) * 0.05;
             solveRailGripArm(fan.leftArm, -1, torsoPitch);
             if (idleGesture === 0) {
-              // 单手节奏振拍
+              // 单手节奏打点
               const rBeat = Math.max(0, Math.sin(beatPhase * Math.PI * 2 + fan.phase * 0.3));
               fan.rightArm.shoulder.rotation.set(1.25 + rBeat * 1.05, 0, 0.12);
               fan.rightArm.elbow.rotation.set(0.75 - rBeat * 0.45, 0, 0);
@@ -2648,16 +2706,12 @@ export class CrowdSystem {
               torsoYaw = -0.14;
               fan.rightArm.shoulder.rotation.set(1.75 + Math.sin(elapsed * 5 + fan.phase) * 0.12, 0, 0.05);
               fan.rightArm.elbow.rotation.set(0.12, 0, 0);
-            } else if (idleGesture === 2) {
-              // 双手胸前跟着节拍拍手（クラップ！）
-              const cl = Math.abs(Math.sin(beatPhase * Math.PI * 2));
-              fan.leftArm.shoulder.rotation.set(1.28, 0.26, 0.28 - cl * 0.22);
-              fan.leftArm.elbow.rotation.set(1.22, 0, 0);
-              fan.rightArm.shoulder.rotation.set(1.28, -0.26, -0.28 + cl * 0.22);
-              fan.rightArm.elbow.rotation.set(1.22, 0, 0);
             } else {
-              // 双手自然扶栏随鼓点轻摇
-              solveRailGripArm(fan.rightArm, 1, torsoPitch);
+              // 高举右手左右招手（レス乞い）
+              const wv = Math.sin(elapsed * 14 + fan.phase);
+              torsoYaw = -0.10;
+              fan.rightArm.shoulder.rotation.set(2.5, 0, 0.22 + wv * 0.34);
+              fan.rightArm.elbow.rotation.set(0.3 + Math.abs(wv) * 0.16, 0, 0);
             }
           }
         }
@@ -2669,6 +2723,7 @@ export class CrowdSystem {
         }
         const raidNear = this.monkeyRaid && (this.monkeyRaid.phase === 'charge' || this.monkeyRaid.phase === 'clash');
         const playerNearWall = !onOwnEntryRailSpot && playerPos.z < z + 1.8 && Math.abs(playerPos.x - fan.baseX) < 1.9;
+        let kabekoHorseStance = false;
         if (raidNear) {
           x += (this.monkeyRaid.targetX - x) * 0.42;
           z = barrierZ + 1.02 + (fan.rank % 2) * 0.46;
@@ -2689,21 +2744,29 @@ export class CrowdSystem {
           fan.rightArm.shoulder.rotation.set(1.25 - jab * 0.5, 0, 0.85);
           fan.rightArm.elbow.rotation.set(1.68, 0, 0);
         } else {
-          // 平日卡位防守：死守档位积极横移卡位守护最前管理（但玩家若入场就在自己杆位上则不骚扰！）
+          // 平日护卫防守：不再蹦跳！低重心宽步马步 + 双臂屈肘铜墙铁壁 + 冷静扭腰巡视警戒后排！
           if (playerNearWall && this.managerAttitude >= 2) {
             x += (playerPos.x - x) * (this.managerAttitude >= 3 ? 0.36 : 0.22);
           }
-          y += jumpBase * (0.4 + this.managerAttitude * 0.22);
+          kabekoHorseStance = true;
+          y += Math.abs(Math.sin(beatPhase * Math.PI)) * 0.03;
           torsoPitch = -0.14;
-          fan.leftArm.shoulder.rotation.set(0.92, 0, -0.68);
-          fan.leftArm.elbow.rotation.set(1.42, 0, 0);
-          fan.rightArm.shoulder.rotation.set(0.92, 0, 0.68);
-          fan.rightArm.elbow.rotation.set(1.42, 0, 0);
+          torsoYaw = Math.sin(elapsed * 1.15 + fan.phase) * 0.24;
+          fan.leftLeg.hip.rotation.set(0.24, 0, -0.16);
+          fan.leftLeg.knee.rotation.set(-0.42, 0, 0);
+          fan.rightLeg.hip.rotation.set(0.24, 0, 0.16);
+          fan.rightLeg.knee.rotation.set(-0.42, 0, 0);
+          fan.leftArm.shoulder.rotation.set(0.88, 0, -0.64);
+          fan.leftArm.elbow.rotation.set(1.48, 0, 0);
+          fan.rightArm.shoulder.rotation.set(0.88, 0, 0.64);
+          fan.rightArm.elbow.rotation.set(1.48, 0, 0);
         }
-        fan.leftLeg.hip.rotation.set(0, 0, -0.14);
-        fan.rightLeg.hip.rotation.set(0, 0, 0.14);
-        fan.leftLeg.knee.rotation.set(-0.22, 0, 0);
-        fan.rightLeg.knee.rotation.set(-0.22, 0, 0);
+        if (!kabekoHorseStance) {
+          fan.leftLeg.hip.rotation.set(0, 0, -0.14);
+          fan.rightLeg.hip.rotation.set(0, 0, 0.14);
+          fan.leftLeg.knee.rotation.set(-0.22, 0, 0);
+          fan.rightLeg.knee.rotation.set(-0.22, 0, 0);
+        }
       } else if (fan.role === 'monkey' && raidRaidersSet.has(fan) && this.monkeyRaid) {
         // ==================== 【后区猴子暴走冲击最前管理 & 互相肘击！】 ====================
         const raid = this.monkeyRaid;
@@ -3223,15 +3286,72 @@ export class CrowdSystem {
           usingExactRig = true;
           poseSolvedByIK = true;
         } else if (isOchisabi || localEvent === 'kecha_wave') {
-          torsoPitch = -0.24;
-          const k = Math.sin(elapsed * 13 + fan.phase) * 0.45;
-          fan.leftArm.shoulder.rotation.set(1.85 + k, 0, -0.15);
-          fan.rightArm.shoulder.rotation.set(1.85 - k, 0, 0.15);
-        } else if (isWildFloor && (isChorus || localEvent === 'wild_masai') && fan.isMasaiFan) {
-          const masaiCycle = Math.max(0, Math.sin(elapsed * 6.5 + fan.phase * 2));
-          y += Math.pow(masaiCycle, 1.4) * 0.82 * fan.wildFactor;
-          fan.leftArm.shoulder.rotation.set(2.65 + wave * 0.4, 0, -0.38);
-          fan.rightArm.shoulder.rotation.set(2.65 - wave * 0.4, 0, 0.38);
+          // 落ちサビ：精细区分狂热猴子/厄介与纯良 Ota！
+          if (fan.role === 'monkey' || fan.role === 'runner') {
+            torsoPitch = -0.32;
+            const k = Math.sin(elapsed * 15 + fan.phase) * 0.55;
+            fan.leftArm.shoulder.rotation.set(2.05 + k, 0, -0.14);
+            fan.leftArm.elbow.rotation.set(0.12, 0, 0);
+            fan.rightArm.shoulder.rotation.set(2.05 - k, 0, 0.14);
+            fan.rightArm.elbow.rotation.set(0.12, 0, 0);
+          } else {
+            torsoPitch = -0.18;
+            const k = Math.sin(elapsed * 9.5) * 0.36;
+            fan.leftArm.shoulder.rotation.set(1.72 + k, 0, -0.15);
+            fan.leftArm.elbow.rotation.set(0.18, 0, 0);
+            fan.rightArm.shoulder.rotation.set(1.72 - k, 0, 0.15);
+            fan.rightArm.elbow.rotation.set(0.18, 0, 0);
+          }
+        } else if (fan.role === 'monkey' || fan.role === 'runner') {
+          if (isChorus || localEvent === 'wild_masai') {
+            // 副歌/野马赛：严格按当前 BPM 错落起跳，滞空调用两拍标准马赛（先上甩再前指）！
+            const stagger = (((idx * 0.23) % 1) + 1) % 1;
+            const raw = elapsed * masaiHz + stagger;
+            const hopIdx = Math.floor(raw);
+            const u = raw - hopIdx;
+            if (u < 0.15) {
+              y -= Math.sin((u / 0.15) * Math.PI) * 0.10;
+            } else if (u <= 0.88) {
+              const airT = (u - 0.15) / 0.73;
+              y += 4 * airT * (1 - airT) * (0.72 + (idx % 4) * 0.12);
+              const pose = applyPresetMasaiArmPose(fan, hopIdx, airT);
+              torsoPitch = pose.torsoPitch;
+              torsoYaw = pose.torsoYaw;
+            } else {
+              y -= Math.sin(((u - 0.88) / 0.12) * Math.PI) * 0.09;
+            }
+          } else {
+            // 平日（主歌）：高能量大幅蹦跳 + 双臂高举甩毛巾/挥拳打Call
+            y += jumpBase * 1.38;
+            fan.leftArm.shoulder.rotation.set(2.28 + wave * 0.68, 0, -0.32);
+            fan.rightArm.shoulder.rotation.set(2.28 - wave * 0.68, 0, 0.32);
+          }
+        } else if (fan.role === 'fan') {
+          if (isChorus || localEvent === 'furicopy_wave') {
+            // 副歌：整齐划一王道振りコピ左右对称摆臂挥舞 + 元气小跳
+            const sway = Math.sin(beatPhase * Math.PI * 2);
+            fan.leftArm.shoulder.rotation.set(2.1 + sway * 0.38, 0, -0.35 + sway * 0.32);
+            fan.rightArm.shoulder.rotation.set(2.1 - sway * 0.38, 0, 0.35 + sway * 0.32);
+            if (localEvent === 'oshijump' || contagionType === 'oshijump') {
+              y += jumpBase * 2.3;
+            } else {
+              y += jumpBase * 0.55;
+            }
+          } else if (Math.floor(elapsed / 4) % 2 === 0) {
+            // 主歌常规：胸前整齐 PPPH 拍手
+            const cl = Math.abs(Math.sin(beatPhase * Math.PI * 2));
+            fan.leftArm.shoulder.rotation.set(1.28, 0.26, 0.28 - cl * 0.22);
+            fan.leftArm.elbow.rotation.set(1.22, 0, 0);
+            fan.rightArm.shoulder.rotation.set(1.28, -0.26, -0.28 + cl * 0.22);
+            fan.rightArm.elbow.rotation.set(1.22, 0, 0);
+          } else {
+            // 主歌常规：右手标准挥棒打Call + 轻快小垫步
+            y += jumpBase * 0.65;
+            const rBeat = Math.max(0, Math.sin(beatPhase * Math.PI * 2));
+            fan.leftArm.shoulder.rotation.set(0.55, 0, -0.22);
+            fan.rightArm.shoulder.rotation.set(1.35 + rBeat * 1.15, 0, 0.14);
+            fan.rightArm.elbow.rotation.set(0.55 - rBeat * 0.35, 0, 0);
+          }
         } else {
           y += jumpBase * (localEvent === 'oshijump' || contagionType === 'oshijump' ? 2.4 : 1.05 * fan.wildFactor);
           fan.leftArm.shoulder.rotation.set(1.95 + wave * 0.65, 0, -0.18);
@@ -3415,15 +3535,24 @@ export class CrowdSystem {
           y = m.baseY;
           const stagger = (((i * 0.13) % 1) + 1) % 1;
           const raw = elapsed * masaiHz + stagger;
-          const u = raw - Math.floor(raw);
+          const hopIdx = Math.floor(raw);
+          const u = raw - hopIdx;
           if (u < 0.15) {
             y -= Math.sin((u / 0.15) * Math.PI) * 0.10;
           } else if (u <= 0.88) {
             const airT = (u - 0.15) / 0.73;
             const hopH = 4 * airT * (1 - airT) * (0.66 + (i % 4) * 0.106);
             y += hopH;
-            armPitch = airT > 0.1 && airT < 0.9 ? -1.22 : -0.55;
-            armRoll = -0.05;
+            const evenHop = (((hopIdx % 2) + 2) % 2) === 0;
+            if (evenHop) {
+              // 偶数跳 (第 1 下)：先往上甩抛
+              armPitch = airT > 0.12 && airT < 0.86 ? -0.04 : -0.45;
+              armRoll = -0.06;
+            } else {
+              // 奇数跳 (第 2 下)：再用力向前指出
+              armPitch = airT > 0.12 && airT < 0.86 ? -1.36 : -0.55;
+              armRoll = 0.02;
+            }
           } else {
             y -= Math.sin(((u - 0.88) / 0.12) * Math.PI) * 0.08;
           }
@@ -3564,21 +3693,56 @@ export class CrowdSystem {
           x += Math.sin(beatPhase * Math.PI * 2) * 0.48;
           y += Math.abs(Math.cos(beatPhase * Math.PI * 2)) * 0.18;
         } else if (isOchisabi || localContagion === 'ochisabi') {
-          armPitch = -0.22;
-          armRoll = -slowSway * 0.68;
+          // 落ちサビ：整齐柔和ケチャ前倾
+          const k = Math.sin(elapsed * 9.5) * 0.36;
+          armPitch = -0.42 + k * 0.55;
+          armRoll = -slowSway * 0.36;
           y += 0.03;
         } else if (isWildFloor && (isChorus || activeEventType === 'wild_masai') && m.masaiWild) {
-          const hop = Math.max(0, Math.sin(elapsed * 6.2 + m.masaiOffset));
-          y += Math.pow(hop, 1.5) * 0.72;
-          armPitch = -0.15 - hop * 0.85;
-        } else {
+          // 后中区厄介按 masaiHz 错落起跳，两拍交替「偶数跳上甩 -0.04 / 奇数跳前指 -1.36」
+          const stagger = (((i * 0.23) % 1) + 1) % 1;
+          const raw = elapsed * masaiHz + stagger;
+          const hopIdx = Math.floor(raw);
+          const u = raw - hopIdx;
+          if (u < 0.15) {
+            y -= Math.sin((u / 0.15) * Math.PI) * 0.10;
+          } else if (u <= 0.88) {
+            const airT = (u - 0.15) / 0.73;
+            y += 4 * airT * (1 - airT) * (0.68 + (i % 4) * 0.11);
+            const evenHop = (((hopIdx % 2) + 2) % 2) === 0;
+            if (evenHop) {
+              armPitch = airT > 0.12 && airT < 0.86 ? -0.04 : -0.45;
+              armRoll = -0.06;
+            } else {
+              armPitch = airT > 0.12 && airT < 0.86 ? -1.36 : -0.55;
+              armRoll = 0.02;
+            }
+          } else {
+            y -= Math.sin(((u - 0.88) / 0.12) * Math.PI) * 0.09;
+          }
+        } else if (isChorus || activeEventType === 'furicopy_wave') {
+          // 其余纯良站席观众海：副歌整齐同步振りコピ左右摆臂 + 元气轻跳
+          armRoll = -0.14 + Math.sin(beatPhase * Math.PI * 2) * 0.42;
+          armPitch = -0.78 - Math.abs(Math.sin(beatPhase * Math.PI * 2)) * 0.22;
           const boost = localContagion === 'oshijump' || localContagion === 'masai' ? 2.2 : 1.0;
           y += jumpBase * boost * (0.75 + 0.35 * Math.sin(m.phase));
+        } else {
+          // 主歌：整齐打Call挥棒
+          armPitch = -0.45 - Math.abs(wave) * 0.55;
+          armRoll = -0.14;
+          const boost = localContagion === 'oshijump' ? 2.2 : 1.0;
+          y += jumpBase * boost * 0.72;
         }
       } else {
         if (isOchisabi) {
+          // 二楼看台：落ちサビ缓缓同步左右慢挥
           armRoll = -slowSway * 0.62;
-          armPitch = -0.25;
+          armPitch = -0.28;
+        } else if (isChorus) {
+          // 二楼看台：乖巧轻摇挥棒
+          y += jumpBase * 0.55;
+          armRoll = -0.14 + Math.sin(beatPhase * Math.PI * 2) * 0.26;
+          armPitch = -0.45 - Math.abs(wave) * 0.35;
         } else {
           y += jumpBase * 0.55;
         }

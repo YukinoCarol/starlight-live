@@ -172,11 +172,15 @@ async function runOpenCodeCli({ projectRoot, env, model, promptBody, shortInstru
   try {
     const args = ['run', '--pure', '--dir', projectRoot, '--model', model, '--auto'];
     if (env.OPENCODE_ATTACH_URL) args.push('--attach', env.OPENCODE_ATTACH_URL);
+    if (env.OPENCODE_WORKER_VARIANT && !agent) args.push('--variant', env.OPENCODE_WORKER_VARIANT);
     if (agent) args.push('--agent', agent);
     args.push(`--file=${tmpFile}`);
     for (const f of attachFiles) {
       const abs = path.isAbsolute(f) ? f : path.join(projectRoot, f);
-      if (fs.existsSync(abs)) args.push(`--file=${abs}`);
+      // 跳过超大文件(>24KB)避免每轮重复塞爆上下文导致推理变慢；文件路径已写在任务单中供 Agent 按需分段读取
+      if (fs.existsSync(abs) && fs.statSync(abs).size <= 24_576) {
+        args.push(`--file=${abs}`);
+      }
     }
     args.push('--', shortInstruction);
     const res = await runProcess('opencode', args, { cwd: projectRoot, env, timeoutMs });
@@ -358,14 +362,17 @@ async function handleToolCall(name, args = {}) {
     );
     if (resolved.error) return `ERROR: ${resolved.error}`;
 
+    const filesList = Array.isArray(args.files) && args.files.length > 0
+      ? `\n## 涉及文件路径（请按需分段读取相关行，勿整文件通读）\n${args.files.map((f) => `- ${f}`).join('\n')}\n`
+      : '';
     const brief = [
       '# 执行工程师任务单（由架构师派发）',
       '',
-      '你是一名严格遵循规范的执行工程师。请直接修改工作区代码完成以下 Spec：',
+      '你是一名严格遵循规范、行动迅捷的执行工程师。请直接修改工作区代码完成以下 Spec：',
       '- 严格遵守 Spec 限定的改动范围，不要顺手重构无关文件。',
-      '- 确保代码语法正确、导入完整、风格与现有代码一致。',
+      '- 遇到大文件时请直接搜索/分段读取需要改动的那几十行，避免耗时通读全文件。',
       '- 完成后用简洁的中文列表总结：修改了哪些文件、做了哪些核心改动、是否发现任何阻塞项。',
-      '',
+      filesList,
       '## Spec',
       args.spec,
     ].join('\n');
@@ -376,7 +383,7 @@ async function handleToolCall(name, args = {}) {
       model: resolved.model,
       promptBody: brief,
       shortInstruction: '请阅读附带的任务单文件，直接在当前项目中完成全部代码修改并汇报修改摘要。',
-      attachFiles: Array.isArray(args.files) ? args.files : [],
+      attachFiles: [],
       timeoutMs: 300_000,
     });
 
