@@ -325,6 +325,7 @@ export class CrowdSystem {
     this.heroFans = [];
     this.supporters = [];
     this.npcSurfers = [];
+    this.npcLiftBasePairs = [];
     this.cavalryTeams = []; // 6 组空中骑马战 NPC（每组 1 骑手 + 2 扛肩底座，在天上对撞混战！）
     this.hardcoreNpcs = []; // 最多 6 名动态乱入ハーコーピット打拳/回旋踢的 NPC！
     this.pitRingMesh = null;
@@ -613,16 +614,66 @@ export class CrowdSystem {
       });
       surfer.root.visible = false;
       this.root.add(surfer.root);
+      const bases = [];
+      for (let bi = 0; bi < 4; bi++) {
+        const baseTex =
+          bi === 0
+            ? texUtageWhite
+            : bi === 1
+            ? texSorairoNavy
+            : bi === 2
+            ? texUtageWhite
+            : oshiTextures[(s + bi) % group.members.length];
+        const baseCol = bi === 0 || bi === 2 ? '#f8fafc' : bi === 1 ? '#1e3a8a' : memberColors[(s + bi) % group.members.length];
+        const base = buildHeroFan({
+          shirtTex: baseTex,
+          shirtColor: baseCol,
+          hairColor: bi % 2 === 0 ? '#1b1826' : '#33221a',
+          penlightColor: isUtage ? '#ef4444' : '#38bdf8',
+          role: 'surfer_base',
+          faceTex: this.faceTex,
+        });
+        base.root.visible = false;
+        this.root.add(base.root);
+        bases.push(base);
+      }
       this.npcSurfers.push({
         fan: surfer,
+        bases,
         brand: isUtage ? '宴' : '空',
         active: false,
         caughtByGuard: null,
+        diveTimer: 0,
         x: 0,
         z: zMax - 2,
         speed: 1.9 + (s % 3) * 0.42,
         cooldown: 2.5 + s * 2.8,
       });
+    }
+
+    // 5.1 自主多点起飞 / 全体起飞 NPC 的 2 人扛肩底座池（10 组预建，按需绑定给起飞的 heroFans）
+    this.npcLiftBasePairs = [];
+    for (let p = 0; p < 10; p++) {
+      const baseL = buildHeroFan({
+        shirtTex: p % 2 === 0 ? texUtageWhite : texSorairoNavy,
+        shirtColor: p % 2 === 0 ? '#f8fafc' : '#1e3a8a',
+        hairColor: '#181624',
+        penlightColor: memberColors[p % group.members.length],
+        role: 'lift_base',
+        faceTex: this.faceTex,
+      });
+      const baseR = buildHeroFan({
+        shirtTex: p % 2 === 0 ? texSorairoNavy : texUtageWhite,
+        shirtColor: p % 2 === 0 ? '#1e3a8a' : '#f8fafc',
+        hairColor: '#2d1e17',
+        penlightColor: memberColors[(p + 1) % group.members.length],
+        role: 'lift_base',
+        faceTex: this.faceTex,
+      });
+      baseL.root.visible = false;
+      baseR.root.visible = false;
+      this.root.add(baseL.root, baseR.root);
+      this.npcLiftBasePairs.push({ baseL, baseR });
     }
 
     // 5.5 骑马战多组空中对抗 NPC 战团（6 组：左右各 3 组，每组 1 名空中骑手 + 2 名扛肩底座，在天上展开激烈骑马混战！）
@@ -1964,8 +2015,15 @@ export class CrowdSystem {
 
     // ==================== 2. 自主人群冲浪 NPC（全体冲浪潮最多 6 人源源不断横躺滚海！规制场可被安保中途截胡带走！） ====================
     const qSurfSide = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI * 0.5);
+    const qDiveStart = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI * 0.48, 0, 0));
     const qSurfRoll = new THREE.Quaternion();
     const axisY = new THREE.Vector3(0, 1, 0);
+    const surfBaseOffsets = [
+      [-0.72, -0.26],
+      [-0.24, 0.26],
+      [0.24, -0.26],
+      [0.72, 0.26],
+    ];
     const isMassSurf = this.massSurfTimer > 0;
     const maxSurfers = isMassSurf
       ? 6
@@ -1977,7 +2035,10 @@ export class CrowdSystem {
       ? 1
       : 0;
     this.npcSurfers.forEach((s, sIdx) => {
-      if (s.caughtByGuard) return; // 已被黑衣安保抓住架走中，由安保状态机接管！
+      if (s.caughtByGuard) {
+        if (s.bases) s.bases.forEach((b) => { b.root.visible = false; });
+        return; // 已被黑衣安保抓住架走中，由安保状态机接管！
+      }
       const canSurf =
         sIdx < maxSurfers &&
         mode === 'live' &&
@@ -1986,6 +2047,8 @@ export class CrowdSystem {
       if (!canSurf) {
         s.fan.root.visible = false;
         s.active = false;
+        s.diveTimer = 0;
+        if (s.bases) s.bases.forEach((b) => { b.root.visible = false; });
         return;
       }
       if (!s.active) {
@@ -1994,21 +2057,64 @@ export class CrowdSystem {
           s.active = true;
           s.x = (Math.random() - 0.5) * (this.venue.floorWidth * 0.56);
           s.z = Math.min(zMax - 1.8, zMin + 11.5);
+          s.diveTimer = 0.52;
           s.fan.root.visible = true;
         }
       } else {
         s.z -= dt * s.speed;
         s.x += Math.sin(elapsed * 2.6 + sIdx * 2.1) * dt * 1.05;
-        qSurfRoll.setFromAxisAngle(axisY, elapsed * 4.0 + sIdx * 1.7);
-        s.fan.root.quaternion.copy(qSurfSide).multiply(qSurfRoll);
-        s.fan.root.position.set(s.x + 0.82, 1.88 + Math.sin(elapsed * 10 + sIdx) * 0.13, s.z);
-        s.fan.leftArm.shoulder.rotation.set(2.0, 0, -0.75 + Math.sin(elapsed * 11) * 0.3);
-        s.fan.rightArm.shoulder.rotation.set(2.0, 0, 0.75 - Math.sin(elapsed * 11) * 0.3);
+        const surfPoseY = 1.88 + Math.sin(elapsed * 10 + sIdx) * 0.13;
+        if (s.diveTimer > 0) {
+          // 新发车先 0.52s 短促向前飞跃跳水扑入 4 名高举双手的底座掌心，再无缝转横躺滚海冲浪！
+          s.diveTimer = Math.max(0, s.diveTimer - dt);
+          const p = 1 - s.diveTimer / 0.52;
+          const ease = p * p * (3 - 2 * p);
+          const diveY = 1.05 + (surfPoseY - 1.05) * ease + Math.sin(p * Math.PI) * 0.62;
+          const diveZ = s.z + (1 - ease) * 1.55;
+          s.fan.root.quaternion.copy(qDiveStart).slerp(qSurfSide, Math.min(1, ease * 1.15));
+          s.fan.root.position.set(s.x + 0.82, diveY, diveZ);
+          s.fan.leftArm.shoulder.rotation.set(3.0, 0, -0.22);
+          s.fan.rightArm.shoulder.rotation.set(2.6, 0, 0.22);
+          s.fan.leftLeg.hip.rotation.set(-0.35, 0, 0);
+          s.fan.rightLeg.hip.rotation.set(-0.25, 0, 0);
+        } else {
+          qSurfRoll.setFromAxisAngle(axisY, elapsed * 4.0 + sIdx * 1.7);
+          s.fan.root.quaternion.copy(qSurfSide).multiply(qSurfRoll);
+          s.fan.root.position.set(s.x + 0.82, surfPoseY, s.z);
+          s.fan.leftArm.shoulder.rotation.set(2.0, 0, -0.75 + Math.sin(elapsed * 11) * 0.3);
+          s.fan.rightArm.shoulder.rotation.set(2.0, 0, 0.75 - Math.sin(elapsed * 11) * 0.3);
+          s.fan.leftLeg.hip.rotation.set(0, 0, 0);
+          s.fan.rightLeg.hip.rotation.set(0, 0, 0);
+        }
         if (s.z <= zMin + 0.6) {
           s.active = false;
           s.fan.root.visible = false;
+          s.diveTimer = 0;
           s.cooldown = isMassSurf ? 0.9 + Math.random() * 1.2 : this.monkeyCraziness >= 3 ? 1.8 + Math.random() * 2.0 : 5 + Math.random() * 5;
         }
+      }
+      if (s.active && !s.caughtByGuard) {
+        if (s.bases) {
+          s.bases.forEach((b, bi) => {
+            const [ox, oz] = surfBaseOffsets[bi];
+            const bob = Math.abs(Math.sin(elapsed * 9.5 + sIdx + bi * 1.4)) * 0.11;
+            const step = Math.sin(elapsed * 12.5 + sIdx * 1.1 + bi * 0.6);
+            b.root.visible = true;
+            b.root.position.set(s.x + ox, bob, s.z + oz);
+            b.root.rotation.set(0, 0, 0);
+            b.torsoPivot.rotation.set(0, 0, 0);
+            b.leftArm.shoulder.rotation.set(2.85 + bob * 1.1, 0, -0.18);
+            b.leftArm.elbow.rotation.set(0, 0, 0);
+            b.rightArm.shoulder.rotation.set(2.85 + bob * 1.1, 0, 0.18);
+            b.rightArm.elbow.rotation.set(0, 0, 0);
+            b.leftLeg.hip.rotation.set(step * 0.42, 0, 0);
+            b.rightLeg.hip.rotation.set(-step * 0.42, 0, 0);
+            b.leftLeg.knee.rotation.set(0, 0, 0);
+            b.rightLeg.knee.rotation.set(0, 0, 0);
+          });
+        }
+      } else if (s.bases) {
+        s.bases.forEach((b) => { b.root.visible = false; });
       }
     });
 
@@ -2116,6 +2222,9 @@ export class CrowdSystem {
             const target = findViolatingNpcTarget(fan);
             if (target) {
               target.ref.caughtByGuard = fan;
+              if (target.kind === 'surfer' && target.ref.bases) {
+                target.ref.bases.forEach((b) => { b.root.visible = false; });
+              }
               fan.npcArrest = {
                 phase: 'chase',
                 timer: 0,
@@ -2205,6 +2314,8 @@ export class CrowdSystem {
               if (na.kind === 'surfer') {
                 tRef.active = false;
                 tRef.caughtByGuard = null;
+                tRef.diveTimer = 0;
+                if (tRef.bases) tRef.bases.forEach((b) => { b.root.visible = false; });
                 tFan.root.visible = false;
                 tRef.cooldown = this.massSurfTimer > 0 ? 1.1 + Math.random() * 1.2 : 3.2 + Math.random() * 3.0;
               } else {
@@ -3115,6 +3226,46 @@ export class CrowdSystem {
       if (y > 1.1) liftedCount++;
     });
 
+    // ==================== 4.5 自主多点起飞 / 全体起飞 NPC 的 2 人扛肩底座实时绑定 ====================
+    const liftCandidates = [];
+    for (let i = 0; i < this.heroFans.length; i++) {
+      const f = this.heroFans[i];
+      if (!f.root.visible || f.curLiftH <= 0.22 || f.fallTimer > 0) continue;
+      liftCandidates.push(f);
+      if (liftCandidates.length >= 10) break;
+    }
+    this.npcLiftBasePairs.forEach((pair, k) => {
+      const fan = liftCandidates[k];
+      if (!fan) {
+        pair.baseL.root.visible = false;
+        pair.baseR.root.visible = false;
+        return;
+      }
+      const yaw = fan.root.rotation.y;
+      const liftArm = 2.85 + Math.sin(elapsed * 9 + k) * 0.06;
+      pair.baseL.root.visible = true;
+      pair.baseL.root.position.set(fan.curX - 0.44, 0, fan.curZ + 0.10);
+      pair.baseL.root.rotation.set(0, yaw, 0);
+      pair.baseL.torsoPivot.rotation.set(0, 0, 0);
+      pair.baseL.leftArm.shoulder.rotation.set(liftArm, 0, -0.18);
+      pair.baseL.leftArm.elbow.rotation.set(0, 0, 0);
+      pair.baseL.rightArm.shoulder.rotation.set(liftArm, 0, 0.18);
+      pair.baseL.rightArm.elbow.rotation.set(0, 0, 0);
+      pair.baseL.leftLeg.hip.rotation.set(0, 0, 0);
+      pair.baseL.rightLeg.hip.rotation.set(0, 0, 0);
+
+      pair.baseR.root.visible = true;
+      pair.baseR.root.position.set(fan.curX + 0.44, 0, fan.curZ + 0.10);
+      pair.baseR.root.rotation.set(0, yaw, 0);
+      pair.baseR.torsoPivot.rotation.set(0, 0, 0);
+      pair.baseR.leftArm.shoulder.rotation.set(liftArm, 0, -0.18);
+      pair.baseR.leftArm.elbow.rotation.set(0, 0, 0);
+      pair.baseR.rightArm.shoulder.rotation.set(liftArm, 0, 0.18);
+      pair.baseR.rightArm.elbow.rotation.set(0, 0, 0);
+      pair.baseR.leftLeg.hip.rotation.set(0, 0, 0);
+      pair.baseR.rightLeg.hip.rotation.set(0, 0, 0);
+    });
+
     // ==================== 5. 更新 6-Part InstancedMesh 观众海 ====================
     const activeCount = Math.floor(this.maxCount * this.density);
     this.legsInst.count = activeCount;
@@ -3411,6 +3562,7 @@ export class CrowdSystem {
     this.heroFans = [];
     this.supporters = [];
     this.npcSurfers = [];
+    this.npcLiftBasePairs = [];
     this.cavalryTeams = [];
     this.hardcoreNpcs = [];
     this.securityGuards = [];
