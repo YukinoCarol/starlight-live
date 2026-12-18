@@ -5,6 +5,7 @@ import { MotionChoreographer } from './MotionChoreographer';
 import { MasaiPhysicsEngine } from './MasaiPhysicsEngine';
 import { MasaiArmSolver } from './MasaiArmSolver';
 import { CrowdSystem } from './CrowdSystem';
+import { updateContactShadow } from './CharacterMeshKit';
 import { loadStarryVenueIntoGroup } from './StarryStageLoader';
 import {
   HARDCORE_MOVES,
@@ -2128,6 +2129,17 @@ export class LiveStageEngine {
             }
           }
         }
+      }
+
+      if (this.playerAvatar?.shadowMesh) {
+        const showPlayerShadow =
+          this.playerAvatar.root.visible &&
+          !usingExactRig &&
+          !['surf', 'dive', 'lift_fall'].includes(this.specialPose?.type) &&
+          (masaiState.handstandProgress || 0) < 0.05 &&
+          !this.masai.flippedOverFence;
+        const liftAboveFloor = Math.max(0, (this.playerAvatar.root.position.y || 0) - (this.area?.elevation || 0));
+        updateContactShadow(this.playerAvatar.shadowMesh, liftAboveFloor, showPlayerShadow);
       }
     }
 

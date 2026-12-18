@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import { createExact12JointRig } from './WotageiPosePlayer';
+import {
+  SHARED_CHAR_GEO,
+  createCleanFaceTexture,
+  createContactShadowMesh,
+  attachShirtPrintPatches,
+  buildStylizedHead,
+} from './CharacterMeshKit';
 
 // 实时荧光棒光轨拖尾（Ribbon Trail）—— 让挥棒、落ちサビ、サンダースネイク、ロザリオ拥有震撼真光轨残影！
 export class PenlightTrail {
@@ -171,11 +178,13 @@ function createPenlightMesh(colorHex = '#ff5ca8') {
 export function buildPlayerAvatar(groupName, oshiName, accentHex) {
   const root = new THREE.Group();
   const skinMat = new THREE.MeshStandardMaterial({ color: '#f6d2be', roughness: 0.58 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: '#1e1b29', roughness: 0.55, flatShading: true });
+  const faceTex = createCleanFaceTexture('#f6d2be');
+  const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.58 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: '#1e1b29', roughness: 0.55 });
   const pantsMat = new THREE.MeshStandardMaterial({ color: '#171923', roughness: 0.85 });
   const shirtSideMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.65 });
+  const wristbandMat = new THREE.MeshStandardMaterial({ color: accentHex || '#ff5ca8', roughness: 0.45, metalness: 0.05 });
   const backTex = createPlayerShirtBackTexture(groupName, oshiName, accentHex);
-  const shirtBackMat = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.6 });
 
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
@@ -184,41 +193,44 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
   torsoPivot.position.y = 0.9;
   bodyGroup.add(torsoPivot);
 
-  const torsoMats = [shirtSideMat, shirtSideMat, shirtSideMat, shirtSideMat, shirtBackMat, shirtSideMat];
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.24), torsoMats);
+  const torso = new THREE.Mesh(SHARED_CHAR_GEO.torsoCapsule, shirtSideMat);
   torso.position.y = 0.28;
   torsoPivot.add(torso);
+
+  const pelvis = new THREE.Mesh(SHARED_CHAR_GEO.pelvisCapsule, pantsMat);
+  pelvis.position.y = 0.0;
+  torsoPivot.add(pelvis);
+
+  const neck = new THREE.Mesh(SHARED_CHAR_GEO.neckCyl, skinMat);
+  neck.position.y = 0.59;
+  torsoPivot.add(neck);
+
+  attachShirtPrintPatches(torsoPivot, backTex, { front: false, back: true, y: 0.29 });
 
   const head = new THREE.Group();
   head.position.y = 0.68;
   torsoPivot.add(head);
-
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 10), skinMat);
-  const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.145, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62),
-    hairMat
-  );
-  hairCap.position.y = 0.015;
-  head.add(skull, hairCap);
+  buildStylizedHead(head, { skinMat, faceMat, hairMat, hairStyle: 'short', faceDir: -1 });
 
   const sneakerMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45 });
-  const soleMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.7 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.55 });
 
   const buildLeg = (side) => {
     const hip = new THREE.Group();
     hip.position.set(side * 0.11, 0.9, 0);
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.06, 0.42, 8), pantsMat);
-    thigh.position.y = -0.21;
+    const thigh = new THREE.Mesh(SHARED_CHAR_GEO.thigh, pantsMat);
+    thigh.position.y = -0.20;
     const knee = new THREE.Group();
     knee.position.y = -0.42;
-    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.052, 0.38, 8), pantsMat);
-    calf.position.y = -0.19;
-    // 标志性白色盒状球鞋（マサイ腾空屈膝时视觉辨识度拉满！）
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.088, 0.21), sneakerMat);
-    shoe.position.set(0, -0.41, -0.04);
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.026, 0.22), soleMat);
-    sole.position.set(0, -0.46, -0.04);
-    knee.add(calf, shoe, sole);
+    const kneeBall = new THREE.Mesh(SHARED_CHAR_GEO.kneeBall, pantsMat);
+    const calf = new THREE.Mesh(SHARED_CHAR_GEO.calf, pantsMat);
+    calf.position.y = -0.195;
+    // 圆润双层白底球鞋（マサイ腾空屈膝时视觉辨识度拉满！）
+    const shoe = new THREE.Mesh(SHARED_CHAR_GEO.sneakerUpper, sneakerMat);
+    shoe.position.set(0, -0.408, -0.04);
+    const sole = new THREE.Mesh(SHARED_CHAR_GEO.sneakerSole, soleMat);
+    sole.position.set(0, -0.462, -0.04);
+    knee.add(kneeBall, calf, shoe, sole);
     hip.add(thigh, knee);
     bodyGroup.add(hip);
     return { hip, knee };
@@ -230,11 +242,11 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.26, 0.5, 0);
 
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.056, 0.16, 8), shirtSideMat);
-    sleeve.position.y = -0.07;
+    const sleeve = new THREE.Mesh(SHARED_CHAR_GEO.sleeveCap, shirtSideMat);
+    sleeve.position.y = -0.065;
     shoulder.add(sleeve);
 
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.04, 0.22, 8), skinMat);
+    const upper = new THREE.Mesh(SHARED_CHAR_GEO.upperArm, skinMat);
     upper.position.y = -0.18;
     shoulder.add(upper);
 
@@ -242,13 +254,16 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
     elbow.position.y = -0.29;
     shoulder.add(elbow);
 
-    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.033, 0.24, 8), skinMat);
+    const elbowBall = new THREE.Mesh(SHARED_CHAR_GEO.elbowBall, skinMat);
+    const fore = new THREE.Mesh(SHARED_CHAR_GEO.foreArm, skinMat);
     fore.position.y = -0.12;
-    elbow.add(fore);
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), skinMat);
+    const wristband = new THREE.Mesh(SHARED_CHAR_GEO.wristband, wristbandMat);
+    wristband.position.y = -0.22;
+
+    const hand = new THREE.Mesh(SHARED_CHAR_GEO.handBall, skinMat);
     hand.position.y = -0.25;
-    elbow.add(hand);
+    elbow.add(elbowBall, fore, wristband, hand);
 
     // 3D Avatar 指差し伸出的食指（侧面/三人称/全景清晰可见！）
     const pointFinger = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, 0.115, 7), skinMat);
@@ -275,6 +290,9 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
   halo.rotation.x = -Math.PI / 2;
   halo.position.y = 0.03;
   root.add(halo);
+
+  const shadowMesh = createContactShadowMesh();
+  root.add(shadowMesh);
 
   // 1:1 MygoLivePractice 逐骨连接 12 关节地下艺 & 胸前底握大闪 UO 转圈专用躯体（切换时无缝隐藏常规 bodyGroup！）
   const exactRig = createExact12JointRig({
@@ -304,6 +322,7 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
     leftLeg,
     rightLeg,
     uoLight,
+    shadowMesh,
     setExactRigMode: (enabled) => {
       bodyGroup.visible = !enabled;
       exactRig.group.visible = Boolean(enabled);

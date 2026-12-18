@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { HARDCORE_MOVES, evaluateHardcorePose } from './HardcoreMoshChoreographer';
 import {
+  SHARED_CHAR_GEO,
+  createCleanFaceTexture,
+  createContactShadowMesh,
+  updateContactShadow,
+  attachShirtPrintPatches,
+  buildStylizedHead,
+} from './CharacterMeshKit';
+import {
   WOTAGEI_1TO1_IDS,
   createExact12JointRig,
   updateExact12JointWotageiRig,
@@ -31,23 +39,6 @@ function createNpcShirtTexture(bgHex, title, subtitle, textColor = '#ffffff', bo
     ctx.fillText(subtitle, 96, 152);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createCrowdFaceTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#f2ccb7';
-  ctx.fillRect(0, 0, 64, 64);
-  ctx.fillStyle = '#1e1b29';
-  ctx.beginPath();
-  ctx.arc(22, 30, 3.6, 0, Math.PI * 2);
-  ctx.arc(42, 30, 3.6, 0, Math.PI * 2);
-  ctx.fill();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -159,34 +150,36 @@ function buildHeroFan({
   hasTowel = false,
   role = 'fan',
   faceTex,
+  hairStyle,
 }) {
   const root = new THREE.Group();
   const skinMat = new THREE.MeshStandardMaterial({ color: '#f2ccb7', roughness: 0.65 });
   const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.6 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.55, flatShading: true });
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.55 });
   const pantsMat = new THREE.MeshStandardMaterial({ color: '#141622', roughness: 0.85 });
   const shirtPlain = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.7 });
-  const shirtBack = shirtTex ? new THREE.MeshStandardMaterial({ map: shirtTex, roughness: 0.65 }) : shirtPlain;
 
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  // 带髋/膝枢轴的关节双腿（供ハーコーピット回旋踢 / 2-Step / 骑马战骑乘动态！）
+  // 带髋/膝枢轴的圆润关节双腿（供ハーコーピット回旋踢 / 2-Step / 骑马战骑乘动态！）
+  const sneakerUpperMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6 });
+  const sneakerSoleMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.55 });
   const buildLeg = (side) => {
     const hip = new THREE.Group();
     hip.position.set(side * 0.1, 0.84, 0);
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.055, 0.42, 7), pantsMat);
-    thigh.position.y = -0.21;
+    const thigh = new THREE.Mesh(SHARED_CHAR_GEO.thigh, pantsMat);
+    thigh.position.y = -0.20;
     const knee = new THREE.Group();
     knee.position.y = -0.42;
-    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.048, 0.40, 7), pantsMat);
-    calf.position.y = -0.20;
-    const shoe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.10, 0.075, 0.17),
-      new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.55 })
-    );
-    shoe.position.set(0, -0.40, -0.03);
-    knee.add(calf, shoe);
+    const kneeBall = new THREE.Mesh(SHARED_CHAR_GEO.kneeBall, pantsMat);
+    const calf = new THREE.Mesh(SHARED_CHAR_GEO.calf, pantsMat);
+    calf.position.y = -0.19;
+    const sneakerUpper = new THREE.Mesh(SHARED_CHAR_GEO.sneakerUpper, sneakerUpperMat);
+    sneakerUpper.position.set(0, -0.39, -0.03);
+    const sneakerSole = new THREE.Mesh(SHARED_CHAR_GEO.sneakerSole, sneakerSoleMat);
+    sneakerSole.position.set(0, -0.425, -0.03);
+    knee.add(kneeBall, calf, sneakerUpper, sneakerSole);
     hip.add(thigh, knee);
     bodyGroup.add(hip);
     return { hip, knee };
@@ -198,18 +191,25 @@ function buildHeroFan({
   torsoPivot.position.y = 0.84;
   bodyGroup.add(torsoPivot);
 
-  // 角色身份完全通过衣服前胸+后背大字印花与制服帽清晰区分（不再在头顶挂悬浮标签，彻底保持 3D 现场画面清爽！）
-  const torsoMats = [shirtPlain, shirtPlain, shirtPlain, shirtPlain, shirtBack, shirtBack];
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.54, 0.23), torsoMats);
+  // 角色身份完全通过衣服前胸+后背大字印花与制服帽清晰区分（圆润胶囊躯干 + 盆骨 + 脖子）
+  const torso = new THREE.Mesh(SHARED_CHAR_GEO.torsoCapsule, shirtPlain);
   torso.position.y = 0.27;
-  torsoPivot.add(torso);
+  const pelvis = new THREE.Mesh(SHARED_CHAR_GEO.pelvisCapsule, pantsMat);
+  pelvis.position.y = 0.0;
+  const neck = new THREE.Mesh(SHARED_CHAR_GEO.neckCyl, skinMat);
+  neck.position.y = 0.58;
+  torsoPivot.add(torso, pelvis, neck);
+  if (shirtTex) {
+    attachShirtPrintPatches(torsoPivot, shirtTex, { front: true, back: true, y: 0.29 });
+  }
 
   if (hasBackpack) {
     const pack = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.36, 0.14),
-      new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.85 })
+      new THREE.CapsuleGeometry(0.115, 0.16, 4, 10),
+      new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.82 })
     );
-    pack.position.set(0, 0.28, 0.17);
+    pack.scale.set(1.18, 1.0, 0.62);
+    pack.position.set(0, 0.28, 0.165);
     torsoPivot.add(pack);
   }
 
@@ -227,16 +227,21 @@ function buildHeroFan({
   head.position.y = 0.67;
   torsoPivot.add(head);
 
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), faceMat);
-  skull.rotation.y = Math.PI / 2;
-  head.add(skull);
-
-  const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.14, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6),
-    hairMat
-  );
-  hair.position.y = 0.014;
-  head.add(hair);
+  let resolvedHairStyle = hairStyle;
+  if (!resolvedHairStyle) {
+    if (hasCap || role === 'security' || role === 'manager') {
+      resolvedHairStyle = 'short';
+    } else if (role === 'staff') {
+      resolvedHairStyle = 'short';
+    } else {
+      const styles = ['short', 'ponytail', 'bun', 'bob'];
+      const key = String(role) + '|' + String(shirtColor) + '|' + String(hairColor) + '|' + String(penlightColor);
+      let h = 0;
+      for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+      resolvedHairStyle = styles[h % styles.length];
+    }
+  }
+  buildStylizedHead(head, { skinMat, faceMat, hairMat, hairStyle: resolvedHairStyle, faceDir: -1 });
 
   if (hasCap || role === 'security') {
     if (role === 'security') {
@@ -276,16 +281,25 @@ function buildHeroFan({
   const buildArm = (side, withStick) => {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.25, 0.48, 0);
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.037, 0.23, 7), skinMat);
+    const sleeve = new THREE.Mesh(SHARED_CHAR_GEO.sleeveCap, shirtPlain);
+    sleeve.position.y = -0.065;
+    const upper = new THREE.Mesh(SHARED_CHAR_GEO.upperArm, skinMat);
     upper.position.y = -0.115;
     const elbow = new THREE.Group();
     elbow.position.y = -0.23;
-    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.032, 0.23, 7), skinMat);
+    const elbowBall = new THREE.Mesh(SHARED_CHAR_GEO.elbowBall, skinMat);
+    const fore = new THREE.Mesh(SHARED_CHAR_GEO.foreArm, skinMat);
     fore.position.y = -0.115;
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.044, 7, 7), skinMat);
-    hand.position.y = -0.23;
-    elbow.add(fore, hand);
-    shoulder.add(upper, elbow);
+    const wristbandMat = new THREE.MeshStandardMaterial({
+      color: role === 'security' ? '#facc15' : penlightColor,
+      roughness: 0.55,
+    });
+    const wristband = new THREE.Mesh(SHARED_CHAR_GEO.wristband, wristbandMat);
+    wristband.position.y = -0.215;
+    const hand = new THREE.Mesh(SHARED_CHAR_GEO.handBall, skinMat);
+    hand.position.y = -0.24;
+    elbow.add(elbowBall, fore, wristband, hand);
+    shoulder.add(sleeve, upper, elbow);
 
     let stick = null;
     let stickMat = null;
@@ -332,6 +346,9 @@ function buildHeroFan({
   // 不在人物头顶悬浮文字牌，全部通过衣服前胸/后背大字印花（前管 / 壁子 / 宴 / 空 / 安保 SECURITY）与黑衣大檐帽直观区分！
   const tagSprite = null;
 
+  const shadowMesh = createContactShadowMesh();
+  root.add(shadowMesh);
+
   return {
     root,
     bodyGroup,
@@ -343,6 +360,7 @@ function buildHeroFan({
     leftLeg,
     rightLeg,
     tagSprite,
+    shadowMesh,
     role,
     baseColor: new THREE.Color(penlightColor),
     baseX: 0,
@@ -378,7 +396,7 @@ export class CrowdSystem {
     this.root = new THREE.Group();
     this.parentGroup.add(this.root);
 
-    this.faceTex = createCrowdFaceTexture();
+    this.faceTex = createCleanFaceTexture('#f2ccb7');
 
     // 6-Part InstancedMesh 观众海
     this.legsInst = null;
@@ -683,6 +701,7 @@ export class CrowdSystem {
         role: 'surfer',
         faceTex: this.faceTex,
       });
+      surfer.shadowMesh.visible = false;
       surfer.root.visible = false;
       this.root.add(surfer.root);
       const bases = [];
@@ -777,6 +796,7 @@ export class CrowdSystem {
         role: 'supporter',
         faceTex: this.faceTex,
       });
+      rider.shadowMesh.visible = false;
       rider.root.visible = false;
       baseL.root.visible = false;
       baseR.root.visible = false;
@@ -850,21 +870,21 @@ export class CrowdSystem {
     const count = venue.crowdCount || 420;
     this.maxCount = count;
 
-    const legsGeo = new THREE.CylinderGeometry(0.14, 0.13, 0.78, 6);
-    const torsoGeo = new THREE.BoxGeometry(0.38, 0.52, 0.22);
-    const headGeo = new THREE.SphereGeometry(0.128, 7, 7);
-    const hairGeo = new THREE.SphereGeometry(0.138, 7, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
-    const armGeo = new THREE.CylinderGeometry(0.04, 0.034, 0.46, 6);
+    const legsGeo = new THREE.CylinderGeometry(0.145, 0.125, 0.78, 8);
+    const torsoGeo = new THREE.CapsuleGeometry(0.175, 0.22, 4, 8).scale(1.16, 1.0, 0.72);
+    const headGeo = new THREE.SphereGeometry(0.128, 10, 8).scale(0.96, 1.06, 0.98);
+    const hairGeo = new THREE.SphereGeometry(0.138, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.60);
+    const armGeo = new THREE.CapsuleGeometry(0.038, 0.36, 4, 8);
     const stickGeo = new THREE.CylinderGeometry(0.025, 0.022, 0.36, 6);
 
     this.legsInst = new THREE.InstancedMesh(legsGeo, new THREE.MeshStandardMaterial({ color: '#141522', roughness: 0.9 }), count);
     this.torsoInst = new THREE.InstancedMesh(torsoGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75 }), count);
     this.headInst = new THREE.InstancedMesh(headGeo, new THREE.MeshStandardMaterial({ color: '#f2ccb7', roughness: 0.65 }), count);
-    this.hairInst = new THREE.InstancedMesh(hairGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, flatShading: true }), count);
+    this.hairInst = new THREE.InstancedMesh(hairGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 }), count);
     this.armInst = new THREE.InstancedMesh(armGeo, new THREE.MeshStandardMaterial({ color: '#f2ccb7', roughness: 0.65 }), count);
     this.stickInst = new THREE.InstancedMesh(stickGeo, new THREE.MeshBasicMaterial({ color: '#ffffff' }), count);
 
-    const shirtPalette = ['#181926', '#1e293b', '#f1f5f9', '#312e81', ...memberColors];
+    const shirtPalette = ['#1b1d2b', '#1e293b', '#2c3539', '#3b1d2e', '#26293d', '#e2e8f0', ...memberColors];
     const hairPalette = ['#16141f', '#261a16', '#3b281c', '#1c1926'];
     const c = new THREE.Color();
     this.instMeta = [];
@@ -2525,6 +2545,7 @@ export class CrowdSystem {
         }
         fan.root.position.set(fan.curX, masaiY, fan.curZ);
         fan.root.rotation.y = 0;
+        updateContactShadow(fan.shadowMesh, Math.max(0, masaiY - fan.baseY), fan.root.visible);
         if (masaiY > 0.32) airborneCount++;
         return;
       }
@@ -3448,6 +3469,11 @@ export class CrowdSystem {
       }
       fan.root.position.set(x, y, z);
       fan.root.rotation.y = rotY;
+      updateContactShadow(
+        fan.shadowMesh,
+        Math.max(0, y - fan.baseY),
+        fan.root.visible && !usingExactRig && !fan.caughtByGuard
+      );
       if (y > 0.32) airborneCount++;
       if (y > 1.1) liftedCount++;
     });
