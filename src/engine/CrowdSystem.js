@@ -339,6 +339,9 @@ function buildHeroFan({
       shoeColor: '#e2e8f0',
       penColor: penlightColor,
       includeUo: true,
+      shirtTex,
+      faceTex,
+      hairStyle: resolvedHairStyle,
     });
     root.add(exactRig.group);
   }
@@ -1986,7 +1989,7 @@ export class CrowdSystem {
     this.cavalryTeams.forEach((team, idx) => {
       team.rider.root.visible = showCavalry;
       team.baseL.root.visible = showCavalry;
-      team.baseR.root.visible = showCavalry;
+      team.baseR.root.visible = false;
       if (!showCavalry) return;
 
       // 0~1.8s 左右列阵拉开 Wall of Death -> 1.8s 后全速对撞 + 反复冲锋肉搏！
@@ -1998,19 +2001,24 @@ export class CrowdSystem {
       const cz = team.laneZ + Math.sin(elapsed * 3.1 + team.phase) * 0.75;
       const bounce = Math.abs(Math.sin(elapsed * 11 + team.phase)) * 0.16;
 
-      // 底座两名扛肩队友
-      team.baseL.root.position.set(cx - 0.36, bounce * 0.5, cz + 0.12);
-      team.baseR.root.position.set(cx + 0.36, bounce * 0.5, cz + 0.12);
+      // 单人骑肩底座（只留 1 名正中底座在骑手正下方！）
       const faceYaw = team.teamSide < 0 ? -Math.PI * 0.45 : Math.PI * 0.45;
+      team.baseL.root.position.set(cx, bounce * 0.5, cz + 0.04);
       team.baseL.root.rotation.set(0, faceYaw, 0);
-      team.baseR.root.rotation.set(0, faceYaw, 0);
-      team.baseL.leftArm.shoulder.rotation.set(2.85, 0, -0.15);
-      team.baseL.rightArm.shoulder.rotation.set(2.85, 0, 0.15);
-      team.baseR.leftArm.shoulder.rotation.set(2.85, 0, -0.15);
-      team.baseR.rightArm.shoulder.rotation.set(2.85, 0, 0.15);
+      team.baseL.torsoPivot.rotation.set(0, 0, 0);
+      team.baseL.leftArm.shoulder.rotation.set(1.95, 0, -0.22);
+      team.baseL.leftArm.elbow.rotation.set(0.88, 0, 0);
+      team.baseL.rightArm.shoulder.rotation.set(1.95, 0, 0.22);
+      team.baseL.rightArm.elbow.rotation.set(0.88, 0, 0);
+      const baseRun = Math.sin(elapsed * 9.5 + team.phase) * 0.36;
+      team.baseL.leftLeg.hip.rotation.set(baseRun, 0, 0);
+      team.baseL.leftLeg.knee.rotation.set(-Math.max(0, baseRun) * 0.5, 0, 0);
+      team.baseL.rightLeg.hip.rotation.set(-baseRun, 0, 0);
+      team.baseL.rightLeg.knee.rotation.set(-Math.max(0, -baseRun) * 0.5, 0, 0);
+      updateContactShadow(team.baseL.shadowMesh, bounce * 0.5, true);
 
-      // 天上骑手（离地 1.66m，面向敌对阵营剧烈推搡挥臂对撞！）
-      team.rider.root.position.set(cx, 1.66 + bounce, cz);
+      // 天上骑手（骨盆稳坐底座双肩，面向敌对阵营剧烈推搡挥臂对撞！）
+      team.rider.root.position.set(cx, 0.58 + bounce, cz);
       team.rider.root.rotation.set(0, faceYaw, Math.sin(elapsed * 8 + team.phase) * 0.12);
       team.rider.torsoPivot.rotation.set(-0.22, Math.sin(elapsed * 9 + idx) * 0.38, 0);
       const clashSwing = Math.sin(elapsed * 14 + team.phase);
@@ -2018,10 +2026,10 @@ export class CrowdSystem {
       team.rider.leftArm.elbow.rotation.set(0.45 + Math.max(0, -clashSwing) * 0.7, 0, 0);
       team.rider.rightArm.shoulder.rotation.set(1.95 - clashSwing * 0.65, 0, 0.35);
       team.rider.rightArm.elbow.rotation.set(0.45 + Math.max(0, clashSwing) * 0.7, 0, 0);
-      team.rider.leftLeg.hip.rotation.set(0.75, 0, -0.22);
-      team.rider.leftLeg.knee.rotation.set(-1.15, 0, 0);
-      team.rider.rightLeg.hip.rotation.set(0.75, 0, 0.22);
-      team.rider.rightLeg.knee.rotation.set(-1.15, 0, 0);
+      team.rider.leftLeg.hip.rotation.set(0.88, 0, -0.22);
+      team.rider.leftLeg.knee.rotation.set(-1.32, 0, 0);
+      team.rider.rightLeg.hip.rotation.set(0.88, 0, 0.22);
+      team.rider.rightLeg.knee.rotation.set(-1.32, 0, 0);
     });
 
     // 日式ハーコーピット动态 NPC 乱入与完整拳脚编排！
@@ -2444,6 +2452,8 @@ export class CrowdSystem {
     // ==================== 3. 玩家托举 / 骑马战 / 横躺冲浪底座队友 ====================
     const isSurfing = playerSpecialPose && (playerSpecialPose.type === 'surf' || playerSpecialPose.type === 'dive');
     const isLifting = playerSpecialPose && (playerSpecialPose.type === 'lift' || playerSpecialPose.type === 'cavalry_ride');
+    const isPlayerCavalry = playerSpecialPose && playerSpecialPose.type === 'cavalry_ride';
+    const isPlayerStandLift = playerSpecialPose && playerSpecialPose.type === 'lift';
     const surfOffsets = [
       [-0.78, -0.26],
       [-0.26, 0.28],
@@ -2457,10 +2467,13 @@ export class CrowdSystem {
     const prevPlayerZ = this._prevPlayerZ ?? playerPos.z;
     const pSpeed = Math.hypot(playerPos.x - prevPlayerX, playerPos.z - prevPlayerZ) / Math.max(0.008, dt);
     this.supporters.forEach((sup, idx) => {
-      const visible = isSurfing || (isLifting && idx < 2);
+      const visible = isSurfing || (isPlayerStandLift && idx < 2) || (isPlayerCavalry && idx === 0);
       sup.root.visible = Boolean(visible);
       if (visible) {
-        const [ox, oz] = isSurfing ? surfOffsets[idx] : [idx === 0 ? -0.46 : 0.46, 0.12];
+        const liftOffsets = isPlayerCavalry
+          ? [0, 0.04]
+          : [idx === 0 ? -0.34 : 0.34, 0.04];
+        const [ox, oz] = isSurfing ? surfOffsets[idx] : liftOffsets;
         const bob = isSurfing ? Math.abs(Math.sin(elapsed * 9 + idx * 1.4)) * 0.12 : 0;
         const elbowDrive = !isSurfing && this.supporterElbowTimer > 0 ? Math.sin((this.supporterElbowTimer / 0.56) * Math.PI) : 0;
         sup.root.position.set(playerPos.x + ox, bob, playerPos.z + oz - elbowDrive * 0.18);
@@ -2473,26 +2486,45 @@ export class CrowdSystem {
             sup.leftArm.elbow.rotation.set(idx === 0 ? 1.65 : 0, 0, 0);
             sup.rightArm.shoulder.rotation.set(idx === 1 ? 1.35 : 2.85, 0, idx === 1 ? 1.05 * elbowDrive : 0.18);
             sup.rightArm.elbow.rotation.set(idx === 1 ? 1.65 : 0, 0, 0);
-          } else if (climbP < 1) {
-            // 玩家正在爬背起飞：底座先半蹲承接再爆发站起，双臂从扶肩/扶腿顺滑举高托住玩家
+          } else if (isPlayerStandLift && climbP < 1) {
+            // 玩家正在爬蹬双人底座：底座先半蹲承接再爆发站起，双臂从扶肩/扶腿顺滑举高托住玩家
             const squat = Math.sin((1 - climbP) * Math.PI * 0.5);
             sup.torsoPivot.rotation.set(-0.22 * squat, 0, 0);
             sup.leftLeg.hip.rotation.set(0.68 * squat, 0, 0);
             sup.leftLeg.knee.rotation.set(-1.22 * squat, 0, 0);
             sup.rightLeg.hip.rotation.set(0.68 * squat, 0, 0);
             sup.rightLeg.knee.rotation.set(-1.22 * squat, 0, 0);
-            const armLift = 1.65 + (2.75 - 1.65) * (1 - squat);
+            const armLift = 1.65 + (2.74 - 1.65) * (1 - squat);
             sup.leftArm.shoulder.rotation.set(armLift, 0, -0.18);
-            sup.leftArm.elbow.rotation.set(0.35, 0, 0);
+            sup.leftArm.elbow.rotation.set(0.36, 0, 0);
             sup.rightArm.shoulder.rotation.set(armLift, 0, 0.18);
-            sup.rightArm.elbow.rotation.set(0.35, 0, 0);
-          } else {
-            // 玩家坐稳底座肩头：双臂稳稳托腿，移动时真实负重迈步，静止时扎稳马步
+            sup.rightArm.elbow.rotation.set(0.36, 0, 0);
+          } else if (isPlayerCavalry) {
+            // 单人骑肩：底座双臂前举握紧玩家垂在胸前的小腿
             sup.torsoPivot.rotation.set(0, 0, 0);
-            sup.leftArm.shoulder.rotation.set(2.68, 0, -0.18);
-            sup.leftArm.elbow.rotation.set(0.35, 0, 0);
-            sup.rightArm.shoulder.rotation.set(2.68, 0, 0.18);
-            sup.rightArm.elbow.rotation.set(0.35, 0, 0);
+            sup.leftArm.shoulder.rotation.set(1.95, 0, -0.22);
+            sup.leftArm.elbow.rotation.set(0.88, 0, 0);
+            sup.rightArm.shoulder.rotation.set(1.95, 0, 0.22);
+            sup.rightArm.elbow.rotation.set(0.88, 0, 0);
+            if (pSpeed > 0.15) {
+              const step = Math.sin(elapsed * 8.5 + idx * 1.2) * Math.min(1, pSpeed / 1.5);
+              sup.leftLeg.hip.rotation.set(step * 0.42, 0, 0);
+              sup.leftLeg.knee.rotation.set(-Math.max(0, step) * 0.55, 0, 0);
+              sup.rightLeg.hip.rotation.set(-step * 0.42, 0, 0);
+              sup.rightLeg.knee.rotation.set(-Math.max(0, -step) * 0.55, 0, 0);
+            } else {
+              sup.leftLeg.hip.rotation.set(0.14, 0, 0);
+              sup.leftLeg.knee.rotation.set(-0.24, 0, 0);
+              sup.rightLeg.hip.rotation.set(0.14, 0, 0);
+              sup.rightLeg.knee.rotation.set(-0.24, 0, 0);
+            }
+          } else {
+            // 双人托脚站立：左右底座紧贴玩家双脚高举双臂微内收，移动时真实负重迈步
+            sup.torsoPivot.rotation.set(0, 0, 0);
+            sup.leftArm.shoulder.rotation.set(2.74, 0, -0.12);
+            sup.leftArm.elbow.rotation.set(0.36, 0, 0);
+            sup.rightArm.shoulder.rotation.set(2.74, 0, 0.12);
+            sup.rightArm.elbow.rotation.set(0.36, 0, 0);
             if (pSpeed > 0.15) {
               const step = Math.sin(elapsed * 8.5 + idx * 1.2) * Math.min(1, pSpeed / 1.5);
               sup.leftLeg.hip.rotation.set(step * 0.42, 0, 0);
@@ -3508,8 +3540,10 @@ export class CrowdSystem {
           (localEvent === 'multi_lift' && this.autoEvent?.liftSet?.has(idx)) ||
           (isWildFloor && isOchisabi && this.autoLiftEnabled && (idx === 14 || idx === 20))
         ) {
-          // 🙌 全体起飞 / 多点起飞 / 落ちサビ起飞：爬背攀登 → 骑肩刚性锁定 → 缓慢下肩（彻底杜绝天上走路！）
-          let targetLift = 1.54;
+          // 🙌 全体起飞 / 多点起飞 / 落ちサビ起飞：偶数=双人托脚笔直站立，奇数=单人骑肩屈膝（两种真实风格同框不混用！）
+          fan.liftStyle = (idx % 2 === 0) ? 'two_base_stand' : 'one_base_ride';
+          const fullLiftH = fan.liftStyle === 'two_base_stand' ? 1.52 : 0.58;
+          let targetLift = fullLiftH;
           let liftPhase = 'riding';
           let liftProgress = 1;
           let liftSpeedZ = 0;
@@ -3532,11 +3566,11 @@ export class CrowdSystem {
               const up = (t - launchStart) / 0.65;
               liftPhase = 'climb';
               liftProgress = up;
-              targetLift = 1.54 * (1 - Math.pow(1 - up, 2.5));
+              targetLift = fullLiftH * (1 - Math.pow(1 - up, 2.5));
             } else if (t < launchEnd) {
               liftPhase = 'riding';
               liftProgress = 1;
-              targetLift = 1.54 + Math.sin(elapsed * 6.5 + fan.phase) * 0.05;
+              targetLift = fullLiftH + Math.sin(elapsed * 6.5 + fan.phase) * 0.05;
               // 前排 3 名起飞厄介试探性向前推进（较慢的真实负重步速 0.42m/s），若开启壁子(态度>=2)则会被壁子肘翻底座强制坠落！
               if (rank >= 7) {
                 z = Math.max(barrierZ + 1.32, fan.baseZ - (t - (launchStart + 0.65)) * 0.42);
@@ -3545,7 +3579,7 @@ export class CrowdSystem {
               const dn = Math.min(1, (t - launchEnd) / 0.72);
               liftPhase = 'descend';
               liftProgress = 1 - dn;
-              targetLift = 1.54 * (1 - dn * dn);
+              targetLift = fullLiftH * (1 - dn * dn);
             }
           } else {
             // 多点起飞 / 落ちサビ起飞：用 liftClimbElapsed 从 0 累加到 0.65 完成爬背攀登
@@ -3555,11 +3589,11 @@ export class CrowdSystem {
               const up = Math.min(1, climbT / 0.65);
               liftPhase = 'climb';
               liftProgress = up;
-              targetLift = 1.54 * (1 - Math.pow(1 - up, 2.5));
+              targetLift = fullLiftH * (1 - Math.pow(1 - up, 2.5));
             } else {
               liftPhase = 'riding';
               liftProgress = 1;
-              targetLift = 1.54 + Math.sin(elapsed * 6.5 + fan.phase) * 0.05;
+              targetLift = fullLiftH + Math.sin(elapsed * 6.5 + fan.phase) * 0.05;
             }
           }
           fan.liftPhase = liftPhase;
@@ -3568,7 +3602,7 @@ export class CrowdSystem {
           fan.curLiftH = (fan.curLiftH || 0) + (targetLift - (fan.curLiftH || 0)) * (1 - Math.exp(-8.5 * dt));
 
           // 检查起飞底座是否冲撞到壁子防线 → 被壁子肘击底座触发起飞者被迫坠落！
-          if (!isGathering && fan.curLiftH > 1.05 && this.managerAttitude >= 2 && this.npcLiftFallCd <= 0 && fan.curZ < barrierZ + 2.25) {
+          if (!isGathering && fan.curLiftH > 0.42 && this.managerAttitude >= 2 && this.npcLiftFallCd <= 0 && fan.curZ < barrierZ + 2.25) {
             const blocker = this.kabekoList.find((kb) => kb.root.visible && Math.hypot(kb.curX - fan.curX, kb.curZ - fan.curZ) < 1.85);
             if (blocker) {
               blocker.brawlTimer = 1.35;
@@ -3607,31 +3641,50 @@ export class CrowdSystem {
             fan.rightArm.shoulder.rotation.set(1.15 + up * 1.42, 0, 0.28);
             fan.rightArm.elbow.rotation.set(0.92 - up * 0.42, 0, 0);
             const stepUp = Math.sin(up * Math.PI);
-            fan.leftLeg.hip.rotation.set(1.25 * stepUp + 0.88 * up, 0, 0);
-            fan.leftLeg.knee.rotation.set(-1.65 * stepUp - 1.32 * up, 0, 0);
-            fan.rightLeg.hip.rotation.set(0.72 * up + 0.35 * (1 - up), 0, 0);
-            fan.rightLeg.knee.rotation.set(-1.18 * up - 0.55 * (1 - up), 0, 0);
+            if (fan.liftStyle === 'two_base_stand') {
+              fan.leftLeg.hip.rotation.set(1.15 * stepUp + 0.03 * up, 0, -0.11 * up);
+              fan.leftLeg.knee.rotation.set(-1.55 * stepUp - 0.05 * up, 0, 0);
+              fan.rightLeg.hip.rotation.set(0.45 * (1 - up) + 0.03 * up, 0, 0.11 * up);
+              fan.rightLeg.knee.rotation.set(-0.75 * (1 - up) - 0.05 * up, 0, 0);
+            } else {
+              fan.leftLeg.hip.rotation.set(1.25 * stepUp + 0.88 * up, 0, 0);
+              fan.leftLeg.knee.rotation.set(-1.65 * stepUp - 1.32 * up, 0, 0);
+              fan.rightLeg.hip.rotation.set(0.72 * up + 0.35 * (1 - up), 0, 0);
+              fan.rightLeg.knee.rotation.set(-1.18 * up - 0.55 * (1 - up), 0, 0);
+            }
           } else if (liftPhase === 'riding') {
-            // 严格骑肩坐姿（严禁空中踢腿/迈步走路！）
-            torsoPitch = -0.06;
-            fan.leftLeg.hip.rotation.set(0.88, 0, -0.22);
-            fan.leftLeg.knee.rotation.set(-1.32, 0, 0);
-            fan.rightLeg.hip.rotation.set(0.88, 0, 0.22);
-            fan.rightLeg.knee.rotation.set(-1.32, 0, 0);
+            torsoPitch = fan.liftStyle === 'two_base_stand' ? 0 : -0.06;
+            if (fan.liftStyle === 'two_base_stand') {
+              // 双人托脚 = 笔直站立（严禁屈膝悬空坐着！）
+              fan.leftLeg.hip.rotation.set(0.03, 0, -0.11);
+              fan.leftLeg.knee.rotation.set(-0.05, 0, 0);
+              fan.rightLeg.hip.rotation.set(0.03, 0, 0.11);
+              fan.rightLeg.knee.rotation.set(-0.05, 0, 0);
+            } else {
+              // 单人骑肩 = 屈膝骑跨底座双肩！
+              fan.leftLeg.hip.rotation.set(0.88, 0, -0.22);
+              fan.leftLeg.knee.rotation.set(-1.32, 0, 0);
+              fan.rightLeg.hip.rotation.set(0.88, 0, 0.22);
+              fan.rightLeg.knee.rotation.set(-1.32, 0, 0);
+            }
             const callWave = Math.sin(elapsed * 11 + fan.phase) * 0.28;
             fan.leftArm.shoulder.rotation.set(2.55 + callWave, 0, -0.42);
             fan.leftArm.elbow.rotation.set(0.48, 0, 0);
             fan.rightArm.shoulder.rotation.set(2.55 - callWave, 0, 0.42);
             fan.rightArm.elbow.rotation.set(0.48, 0, 0);
           } else {
-            // descend：双腿随 liftProgress 平滑从骑肩坐姿伸直落地，双臂放下微屈
+            // descend：双腿随 liftProgress 平滑从当前风格姿态伸直落地，双臂放下微屈
             const remain = Math.max(0, Math.min(1, liftProgress));
+            const standStyle = fan.liftStyle === 'two_base_stand';
             torsoPitch = 0.06 * (1 - remain) - 0.06 * remain;
-            const legHip = 0.88 * remain + 0.06 * (1 - remain);
-            const legKnee = -1.32 * remain - 0.06 * (1 - remain);
-            fan.leftLeg.hip.rotation.set(legHip, 0, -0.22 * remain);
+            const hipT = standStyle ? 0.03 : 0.88;
+            const kneeT = standStyle ? -0.05 : -1.32;
+            const rollT = standStyle ? 0.11 : 0.22;
+            const legHip = hipT * remain + 0.06 * (1 - remain);
+            const legKnee = kneeT * remain - 0.06 * (1 - remain);
+            fan.leftLeg.hip.rotation.set(legHip, 0, -rollT * remain);
             fan.leftLeg.knee.rotation.set(legKnee, 0, 0);
-            fan.rightLeg.hip.rotation.set(legHip, 0, 0.22 * remain);
+            fan.rightLeg.hip.rotation.set(legHip, 0, rollT * remain);
             fan.rightLeg.knee.rotation.set(legKnee, 0, 0);
             const armSh = 2.55 * remain + 0.85 * (1 - remain);
             const armEl = 0.48 * remain + 0.35 * (1 - remain);
@@ -3874,10 +3927,11 @@ export class CrowdSystem {
       updateContactShadow(
         fan.shadowMesh,
         Math.max(0, y - fan.baseY),
-        fan.root.visible && !usingExactRig && !fan.caughtByGuard && (fan.curLiftH || 0) <= 0.55
+        fan.root.visible && !fan.caughtByGuard && (fan.curLiftH || 0) <= 0.32
       );
       if (y > 0.32) airborneCount++;
-      if (y > 1.1) liftedCount++;
+      if (y > 0.50 && fan.liftPhase) liftedCount++;
+      else if (y > 1.1) liftedCount++;
     });
 
     // ==================== 4.5 自主多点起飞 / 全体起飞 NPC 的 2 人扛肩底座持久一对一绑定 ====================
@@ -3921,10 +3975,11 @@ export class CrowdSystem {
       pair.prevX = fan.curX;
       pair.prevZ = fan.curZ;
 
+      const isRide = fan.liftStyle === 'one_base_ride';
       const phase = fan.liftPhase || 'riding';
       let torsoPitch = 0;
-      let shoulderX = 2.72;
-      let elbowX = 0.32;
+      let shoulderX = isRide ? 1.95 : 2.74;
+      let elbowX = isRide ? 0.88 : 0.36;
       let leftHip = 0;
       let leftKnee = 0;
       let rightHip = 0;
@@ -3943,17 +3998,18 @@ export class CrowdSystem {
         // 随爬背进度从深蹲发力挺直，双臂由 1.55 发力上托至 2.72
         const squat = 1 - Math.max(0, Math.min(1, fan.liftProgress || 0));
         torsoPitch = -0.24 * squat;
-        shoulderX = 1.55 + (2.72 - 1.55) * (1 - squat);
-        elbowX = 0.35;
+        const targetShoulder = isRide ? 1.95 : 2.74;
+        shoulderX = 1.55 + (targetShoulder - 1.55) * (1 - squat);
+        elbowX = isRide ? 0.88 : 0.36;
         leftHip = 0.72 * squat;
         rightHip = 0.72 * squat;
         leftKnee = -1.25 * squat;
         rightKnee = -1.25 * squat;
       } else {
-        // riding / descend：稳稳站立双臂高举紧握起飞者大腿/脚踝
+        // riding / descend：单人骑肩握紧小腿 / 双人站立高举托住双脚
         torsoPitch = 0;
-        shoulderX = 2.72;
-        elbowX = 0.32;
+        shoulderX = isRide ? 1.95 : 2.74;
+        elbowX = isRide ? 0.88 : 0.36;
         if (groundSpeed > 0.08) {
           pair.walkPhase = (pair.walkPhase || 0) + dt * Math.min(9.5, 4.5 + groundSpeed * 5.0);
           const stride = Math.sin(pair.walkPhase) * Math.min(0.42, groundSpeed * 0.45);
@@ -3973,14 +4029,14 @@ export class CrowdSystem {
       }
 
       const yaw = fan.root.rotation.y;
-      const placeBase = (base, side) => {
+      const placeBase = (base, side, armRoll = 0.18) => {
         base.root.visible = true;
-        base.root.position.set(fan.curX + side, bob, fan.curZ + 0.08);
+        base.root.position.set(fan.curX + side, bob, fan.curZ + 0.04);
         base.root.rotation.set(0, yaw, 0);
         base.torsoPivot.rotation.set(torsoPitch, 0, 0);
-        base.leftArm.shoulder.rotation.set(shoulderX, 0, -0.18);
+        base.leftArm.shoulder.rotation.set(shoulderX, 0, -armRoll);
         base.leftArm.elbow.rotation.set(elbowX, 0, 0);
-        base.rightArm.shoulder.rotation.set(shoulderX, 0, 0.18);
+        base.rightArm.shoulder.rotation.set(shoulderX, 0, armRoll);
         base.rightArm.elbow.rotation.set(elbowX, 0, 0);
         base.leftLeg.hip.rotation.set(leftHip, 0, 0);
         base.leftLeg.knee.rotation.set(leftKnee, 0, 0);
@@ -3988,8 +4044,13 @@ export class CrowdSystem {
         base.rightLeg.knee.rotation.set(rightKnee, 0, 0);
         updateContactShadow(base.shadowMesh, bob, true);
       };
-      placeBase(pair.baseL, -0.40);
-      placeBase(pair.baseR, 0.40);
+      if (isRide) {
+        pair.baseR.root.visible = false;
+        placeBase(pair.baseL, 0, 0.22);
+      } else {
+        placeBase(pair.baseL, -0.34, 0.18);
+        placeBase(pair.baseR, 0.34, 0.18);
+      }
 
       // 起飞者高度随底座负重步态微起伏耦合
       fan.root.position.y += bob;

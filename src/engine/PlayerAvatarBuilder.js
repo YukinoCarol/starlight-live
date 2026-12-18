@@ -303,6 +303,9 @@ export function buildPlayerAvatar(groupName, oshiName, accentHex) {
     shoeColor: '#ffffff',
     penColor: accentHex || '#ff5ca8',
     includeUo: true,
+    shirtTex: backTex,
+    faceTex,
+    hairStyle: 'short',
   });
   root.add(exactRig.group);
 

@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import WOTAGEI_POSES from '../data/wotageiPosesData.json';
+import {
+  SHARED_CHAR_GEO,
+  createCleanFaceTexture,
+  buildStylizedHead,
+  attachShirtPrintPatches,
+} from './CharacterMeshKit';
 
 // ==================== 1:1 复刻 MygoLivePractice 地下艺 & UO 转圈核心数学 ====================
 const BODY_SCALE = 0.59;
@@ -22,18 +28,22 @@ const _pts = Array.from({ length: 12 }, () => new THREE.Vector3());
 const _hip = new THREE.Vector3();
 const _chest = new THREE.Vector3();
 
-// 1:1 复刻 MygoLivePractice 共享几何体（零 GC、极低显存，供玩家与全员圈内/后区猴子共用）
+// 1:1 复刻 MygoLivePractice 共享几何体（圆润胶囊统一阶段 A 质感，单位长度 = 1.0）
 const cyl = (r) => new THREE.CylinderGeometry(r, r, 1, 10);
+const capUnit = (r, seg = 10) => new THREE.CapsuleGeometry(r, Math.max(0.02, 1 - 2 * r), 4, seg);
 const SHARED_GEO = {
-  torso: cyl(0.15),
-  head: new THREE.SphereGeometry(0.125, 12, 10),
-  hair: new THREE.SphereGeometry(0.136, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
-  thigh: cyl(0.072),
-  shin: cyl(0.056),
-  foot: new THREE.BoxGeometry(0.105, 0.075, 0.22),
-  upper: cyl(0.048),
-  fore: cyl(0.039),
-  hand: new THREE.SphereGeometry(0.048, 8, 8),
+  torso: capUnit(0.155, 12),
+  pelvis: SHARED_CHAR_GEO.pelvisCapsule,
+  neck: SHARED_CHAR_GEO.neckCyl,
+  thigh: capUnit(0.068, 10),
+  shin: capUnit(0.056, 10),
+  upper: capUnit(0.045, 10),
+  fore: capUnit(0.038, 10),
+  sleeve: capUnit(0.058, 10),
+  jointBallArm: SHARED_CHAR_GEO.elbowBall,
+  jointBallLeg: SHARED_CHAR_GEO.kneeBall,
+  wristband: SHARED_CHAR_GEO.wristband,
+  hand: SHARED_CHAR_GEO.handBall,
   pen: cyl(0.022),
   penGlow: cyl(0.048),
   // 1:1 MygoLivePractice UO 化学棒（底部黑握柄 + 炽白灯芯 + 橙红发光管 + 锥形转圈残影光轮！）
@@ -46,6 +56,12 @@ const SHARED_GEO = {
 
 let _uoRingTex = null;
 let _uoSparkTex = null;
+let _defaultFaceTex = null;
+
+function getDefaultFaceTex() {
+  if (!_defaultFaceTex) _defaultFaceTex = createCleanFaceTexture('#f6d2be');
+  return _defaultFaceTex;
+}
 
 function getUoRingTexture() {
   if (_uoRingTex) return _uoRingTex;
@@ -163,6 +179,10 @@ export function createExact12JointRig({
   shoeColor = '#ffffff',
   penColor = '#ff5ca8',
   includeUo = true,
+  shirtTex = null,
+  faceTex = null,
+  hairStyle = 'short',
+  wristColor = null,
 } = {}) {
   const group = new THREE.Group();
   group.visible = false;
@@ -170,15 +190,32 @@ export function createExact12JointRig({
   const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.65 });
   const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.85 });
   const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.58 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.55, flatShading: true });
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.55 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: shoeColor, roughness: 0.45 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.55 });
+  const faceMat = new THREE.MeshStandardMaterial({ map: faceTex || getDefaultFaceTex(), roughness: 0.6 });
+  const wristMat = new THREE.MeshStandardMaterial({ color: wristColor || penColor, roughness: 0.45, metalness: 0.05 });
 
+  const torsoPivot = new THREE.Group();
+  group.add(torsoPivot);
   const torso = new THREE.Mesh(SHARED_GEO.torso, shirtMat);
-  torso.userData.sx = 1.32;
-  torso.userData.sz = 0.85;
-  const head = new THREE.Mesh(SHARED_GEO.head, skinMat);
-  const hair = new THREE.Mesh(SHARED_GEO.hair, hairMat);
-  group.add(torso, head, hair);
+  torso.userData.sx = 1.26;
+  torso.userData.sz = 0.78;
+  const pelvis = new THREE.Mesh(SHARED_GEO.pelvis, pantsMat);
+  const neck = new THREE.Mesh(SHARED_GEO.neck, skinMat);
+  torsoPivot.add(torso, pelvis, neck);
+
+  const printHolder = new THREE.Group();
+  group.add(printHolder);
+  if (shirtTex) {
+    attachShirtPrintPatches(printHolder, shirtTex, { front: true, back: true, y: 0.0 });
+  }
+
+  const headGroup = new THREE.Group();
+  group.add(headGroup);
+  buildStylizedHead(headGroup, { skinMat, faceMat, hairMat, hairStyle, faceDir: -1 });
+  const head = headGroup;
+  const hair = headGroup;
 
   const penMat = new THREE.MeshBasicMaterial({ color: penColor });
   const penGlowMat = new THREE.MeshBasicMaterial({
@@ -191,16 +228,28 @@ export function createExact12JointRig({
 
   const makeSide = (sideSign) => {
     const thigh = new THREE.Mesh(SHARED_GEO.thigh, pantsMat);
+    const kneeBall = new THREE.Mesh(SHARED_GEO.jointBallLeg, pantsMat);
     const shin = new THREE.Mesh(SHARED_GEO.shin, pantsMat);
-    const foot = new THREE.Mesh(SHARED_GEO.foot, shoeMat);
-    const upper = new THREE.Mesh(SHARED_GEO.upper, shirtMat);
+    const foot = new THREE.Group();
+    const sneakerUpper = new THREE.Mesh(SHARED_CHAR_GEO.sneakerUpper, shoeMat);
+    sneakerUpper.position.y = 0.005;
+    const sneakerSole = new THREE.Mesh(SHARED_CHAR_GEO.sneakerSole, soleMat);
+    sneakerSole.position.y = -0.0175;
+    foot.add(sneakerUpper, sneakerSole);
+    const sleeve = new THREE.Mesh(SHARED_GEO.sleeve, shirtMat);
+    const upper = new THREE.Mesh(SHARED_GEO.upper, skinMat);
+    const elbowBall = new THREE.Mesh(SHARED_GEO.jointBallArm, skinMat);
     const fore = new THREE.Mesh(SHARED_GEO.fore, skinMat);
+    const wristband = new THREE.Mesh(SHARED_GEO.wristband, wristMat);
     const hand = new THREE.Mesh(SHARED_GEO.hand, skinMat);
     const pen = new THREE.Mesh(SHARED_GEO.pen, penMat);
     const penGlow = new THREE.Mesh(SHARED_GEO.penGlow, penGlowMat);
     const tipTop = new THREE.Object3D();
     const tipBot = new THREE.Object3D();
-    group.add(thigh, shin, foot, upper, fore, hand, pen, penGlow, tipTop, tipBot);
+    group.add(
+      thigh, kneeBall, shin, foot, sleeve, upper, elbowBall, fore, wristband, hand,
+      pen, penGlow, tipTop, tipBot
+    );
 
     let uoStick = null;
     let uoRing = null;
@@ -223,7 +272,12 @@ export function createExact12JointRig({
       group.add(uoStick.group, uoRing);
     }
 
-    return { sideSign, thigh, shin, foot, upper, fore, hand, pen, penGlow, tipTop, tipBot, uoStick, uoRing };
+    return {
+      sideSign,
+      thigh, kneeBall, shin, foot, sneakerUpper, sneakerSole,
+      sleeve, upper, elbowBall, fore, wristband, hand,
+      pen, penGlow, tipTop, tipBot, uoStick, uoRing,
+    };
   };
 
   const left = makeSide(-1);
@@ -246,7 +300,12 @@ export function createExact12JointRig({
 
   return {
     group,
+    torsoPivot,
     torso,
+    pelvis,
+    neck,
+    printHolder,
+    headGroup,
     head,
     hair,
     left,
@@ -303,6 +362,25 @@ export function createExactUoStickMesh() {
   return { group, coreMat, tubeMat, glowMat, tipTop, tipBot };
 }
 
+function syncExactRigTorso(rig, hip, chest, upDir) {
+  if (rig.pelvis) {
+    rig.pelvis.position.copy(hip);
+    rig.pelvis.quaternion.setFromUnitVectors(UP, upDir);
+  }
+  if (rig.neck) {
+    rig.neck.position.copy(chest).addScaledVector(upDir, 0.02);
+    rig.neck.quaternion.setFromUnitVectors(UP, upDir);
+  }
+  if (rig.printHolder) {
+    rig.printHolder.position.copy(rig.torso.position);
+    rig.printHolder.quaternion.copy(rig.torso.quaternion);
+  }
+  if (rig.headGroup) {
+    rig.headGroup.position.copy(chest).addScaledVector(upDir, 0.23);
+    rig.headGroup.quaternion.setFromUnitVectors(UP, upDir);
+  }
+}
+
 /**
  * 用 1:1 MygoLivePractice 的逐骨连接数学驱动 12 关节地下艺躯体（雷蛇 / 龙矛 / 村正 / 禅蛇）！
  */
@@ -321,9 +399,7 @@ export function updateExact12JointWotageiRig(rig, moveId, progress01, penColorOb
   _vN.subVectors(chest, hip);
   if (_vN.lengthSq() < 1e-5) _vN.copy(UP);
   else _vN.normalize();
-  rig.head.position.copy(chest).addScaledVector(_vN, 0.22);
-  rig.hair.position.copy(chest).addScaledVector(_vN, 0.236);
-  rig.hair.quaternion.setFromUnitVectors(UP, _vN);
+  syncExactRigTorso(rig, hip, chest, _vN);
 
   // 2. 双腿 & 双臂 & 顺手腕方向延伸的发光棒（0:LSh 1:RSh 2:LEl 3:REl 4:LWr 5:RWr 6:LHip 7:RHip 8:LKnee 9:RKnee 10:LFoot 11:RFoot）
   const applySide = (side, shI, elI, wrI, hipI, knI, ftI) => {
@@ -333,12 +409,21 @@ export function updateExact12JointWotageiRig(rig, moveId, progress01, penColorOb
     side.penGlow.visible = true;
 
     placeLimbBetween(side.thigh, points[hipI], points[knI]);
+    side.kneeBall.position.copy(points[knI]);
     placeLimbBetween(side.shin, points[knI], points[ftI]);
     side.foot.position.set(points[ftI].x, points[ftI].y - 0.015, points[ftI].z - 0.055);
     side.foot.rotation.set(0, 0, 0);
 
+    _vP0.copy(points[shI]).lerp(points[elI], 0.46);
+    placeLimbBetween(side.sleeve, points[shI], _vP0);
     placeLimbBetween(side.upper, points[shI], points[elI]);
+    side.elbowBall.position.copy(points[elI]);
     placeLimbBetween(side.fore, points[elI], points[wrI]);
+    _vW.subVectors(points[wrI], points[elI]);
+    if (_vW.lengthSq() < 1e-5) _vW.copy(UP);
+    else _vW.normalize();
+    side.wristband.position.copy(points[wrI]).addScaledVector(_vW, -0.035);
+    side.wristband.quaternion.setFromUnitVectors(UP, _vW);
     side.hand.position.copy(points[wrI]);
 
     // 顺前臂 (elbow -> wrist) 自然延伸 36cm 荧光棒（保留 18% 向上融合，挥斩划弧与 MygoLivePractice 质感完全同步！）
@@ -382,10 +467,10 @@ export function updateExactUoSpinRig(rig, uoAgeSec, uoPhase, elapsed) {
   _hip.set(0, 0.92 + hop, 0.02);
   _chest.set(0, 1.46 + hop, -0.03);
   placeLimbBetween(rig.torso, _hip, _chest);
-  _vN.subVectors(_chest, _hip).normalize();
-  rig.head.position.copy(_chest).addScaledVector(_vN, 0.22);
-  rig.hair.position.copy(_chest).addScaledVector(_vN, 0.236);
-  rig.hair.quaternion.setFromUnitVectors(UP, _vN);
+  _vN.subVectors(_chest, _hip);
+  if (_vN.lengthSq() < 1e-5) _vN.copy(UP);
+  else _vN.normalize();
+  syncExactRigTorso(rig, _hip, _chest, _vN);
 
   const isCracking = uoAgeSec < 0.42;
   const crackP = Math.min(1, uoAgeSec / 0.42);
@@ -403,6 +488,7 @@ export function updateExactUoSpinRig(rig, uoAgeSec, uoPhase, elapsed) {
     _vP1.set(w * 0.18, 0.48 + hop * 0.45, -0.06);
     _v3.set(w * 0.20, 0.05, 0.0);
     placeLimbBetween(side.thigh, _vP0, _vP1);
+    side.kneeBall.position.copy(_vP1);
     placeLimbBetween(side.shin, _vP1, _v3);
     side.foot.position.set(_v3.x, 0.035, -0.05);
     side.foot.rotation.set(0, 0, 0);
@@ -424,8 +510,16 @@ export function updateExactUoSpinRig(rig, uoAgeSec, uoPhase, elapsed) {
 
     _vPole.set(w * 0.7, -1.0, 0.25);
     solveTwoBoneIK(_vS, _vW, 0.34, 0.33, _vPole, _vE, _v3);
+    _vP0.copy(_vS).lerp(_vE, 0.46);
+    placeLimbBetween(side.sleeve, _vS, _vP0);
     placeLimbBetween(side.upper, _vS, _vE);
+    side.elbowBall.position.copy(_vE);
     placeLimbBetween(side.fore, _vE, _v3);
+    _vP1.subVectors(_v3, _vE);
+    if (_vP1.lengthSq() < 1e-5) _vP1.copy(UP);
+    else _vP1.normalize();
+    side.wristband.position.copy(_v3).addScaledVector(_vP1, -0.03);
+    side.wristband.quaternion.setFromUnitVectors(UP, _vP1);
     side.hand.position.copy(_v3);
 
     if (side.uoStick) {

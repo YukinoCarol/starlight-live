@@ -1769,7 +1769,7 @@ export class LiveStageEngine {
       const startY = this.specialPose.startY || 0;
 
       if (this.specialPose.type === 'lift' || this.specialPose.type === 'cavalry_ride') {
-        const targetLiftY = this.specialPose.type === 'cavalry_ride' ? 1.74 : 1.66;
+        const targetLiftY = this.specialPose.type === 'cavalry_ride' ? 0.58 : 1.54;
         const exitK = Math.min(1, Math.max(0, this.specialPose.timer / 0.45));
         const bob = this.specialPose.type === 'cavalry_ride' ? Math.abs(Math.sin(elapsed * 10.5)) * 0.14 : Math.sin(elapsed * 5.2) * 0.04;
         if (this.specialPose.type === 'lift' && startY < 0.25) {
@@ -2125,24 +2125,31 @@ export class LiveStageEngine {
             const isPlayerLifting = this.specialPose?.type === 'lift' || this.specialPose?.type === 'cavalry_ride';
             if (isPlayerLifting) {
               const climbP = this.specialPose.liftClimbProgress ?? 1;
-              if (climbP < 1) {
-                const stepUp = Math.sin(climbP * Math.PI);
-                av.torsoPivot.rotation.x = -0.38 * (1 - climbP * 0.75);
-                if (!armRes.tookControl && !wotageiActive) {
-                  av.leftArm.shoulder.rotation.set(1.15 + climbP * 1.15, 0, -0.26);
-                  av.leftArm.elbow.rotation.set(0.88 - climbP * 0.42, 0, 0);
-                  av.rightArm.shoulder.rotation.set(1.15 + climbP * 1.15, 0, 0.26);
-                  av.rightArm.elbow.rotation.set(0.88 - climbP * 0.42, 0, 0);
+              if (this.specialPose.type === 'lift') {
+                if (climbP < 1) {
+                  const stepUp = Math.sin(climbP * Math.PI);
+                  av.torsoPivot.rotation.x = -0.38 * (1 - climbP * 0.75);
+                  if (!armRes.tookControl && !wotageiActive) {
+                    av.leftArm.shoulder.rotation.set(1.15 + climbP * 1.15, 0, -0.26);
+                    av.leftArm.elbow.rotation.set(0.88 - climbP * 0.42, 0, 0);
+                    av.rightArm.shoulder.rotation.set(1.15 + climbP * 1.15, 0, 0.26);
+                    av.rightArm.elbow.rotation.set(0.88 - climbP * 0.42, 0, 0);
+                  }
+                  av.leftLeg.hip.rotation.set(1.15 * stepUp + 0.03 * climbP, 0, -0.18 * climbP);
+                  av.leftLeg.knee.rotation.set(-1.55 * stepUp - 0.05 * climbP, 0, 0);
+                  av.rightLeg.hip.rotation.set(0.45 * (1 - climbP) + 0.03 * climbP, 0, 0.18 * climbP);
+                  av.rightLeg.knee.rotation.set(-0.75 * (1 - climbP) - 0.05 * climbP, 0, 0);
+                } else {
+                  av.leftLeg.hip.rotation.set(0.03, 0, -0.11);
+                  av.leftLeg.knee.rotation.set(-0.05, 0, 0);
+                  av.rightLeg.hip.rotation.set(0.03, 0, 0.11);
+                  av.rightLeg.knee.rotation.set(-0.05, 0, 0);
                 }
-                av.leftLeg.hip.rotation.set(1.22 * stepUp + 0.86 * climbP, 0, -0.18 * climbP);
-                av.leftLeg.knee.rotation.set(-1.62 * stepUp - 1.28 * climbP, 0, 0);
-                av.rightLeg.hip.rotation.set(0.72 * climbP + 0.35 * (1 - climbP), 0, 0.18 * climbP);
-                av.rightLeg.knee.rotation.set(-1.18 * climbP - 0.55 * (1 - climbP), 0, 0);
               } else {
-                av.leftLeg.hip.rotation.set(0.86, 0, -0.22);
-                av.leftLeg.knee.rotation.set(-1.28, 0, 0);
-                av.rightLeg.hip.rotation.set(0.86, 0, 0.22);
-                av.rightLeg.knee.rotation.set(-1.28, 0, 0);
+                av.leftLeg.hip.rotation.set(0.88, 0, -0.22);
+                av.leftLeg.knee.rotation.set(-1.32, 0, 0);
+                av.rightLeg.hip.rotation.set(0.88, 0, 0.22);
+                av.rightLeg.knee.rotation.set(-1.32, 0, 0);
               }
             } else {
               const squatBend = Math.min(1.08, masaiState.squatAmount * 0.92 + masaiState.tateKnee + masaiState.landingSquash * 0.52);
@@ -2167,11 +2174,10 @@ export class LiveStageEngine {
       if (this.playerAvatar?.shadowMesh) {
         const showPlayerShadow =
           this.playerAvatar.root.visible &&
-          !usingExactRig &&
           !['surf', 'dive', 'lift_fall'].includes(this.specialPose?.type) &&
           (masaiState.handstandProgress || 0) < 0.05 &&
           !this.masai.flippedOverFence &&
-          !((this.specialPose?.type === 'lift' || this.specialPose?.type === 'cavalry_ride') && specialY > 0.65);
+          !((this.specialPose?.type === 'lift' || this.specialPose?.type === 'cavalry_ride') && specialY > 0.35);
         const liftAboveFloor = Math.max(0, (this.playerAvatar.root.position.y || 0) - (this.area?.elevation || 0));
         updateContactShadow(this.playerAvatar.shadowMesh, liftAboveFloor, showPlayerShadow);
       }
