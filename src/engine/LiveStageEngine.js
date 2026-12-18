@@ -35,6 +35,41 @@ export const CAMERA_MODES = [
   { id: 'performer', label: '舞台中央' },
 ];
 
+const WASH_PALETTE = ['#ec4899', '#38bdf8', '#a855f7', '#facc15'].map((c) => new THREE.Color(c));
+const OCHISABI_WARM = new THREE.Color('#ffd9a8');
+
+// 创建室外夏日黄昏音乐节天空穹顶贴图（深暮蓝 → 晚霞紫粉 → 暖金橘霞光 + 星点）
+function createOutdoorFestivalSkyTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#121c44');
+  grad.addColorStop(0.38, '#2a2460');
+  grad.addColorStop(0.62, '#4c2463');
+  grad.addColorStop(0.82, '#f59e56');
+  grad.addColorStop(1, '#fb7185');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 70; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 120;
+    const r = Math.random() * 1.2 + 0.3;
+    ctx.globalAlpha = 0.25 + Math.random() * 0.65 * (1 - y / 130);
+    ctx.fillStyle = i % 5 === 0 ? '#fde68a' : '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 // 创建舞台前沿霓虹发光文字灯牌贴图（如 STARLIGHT LIVE）
 function createStageEdgeBannerTexture(text = 'STARLIGHT LIVE') {
   const canvas = document.createElement('canvas');
@@ -181,12 +216,22 @@ export class LiveStageEngine {
     this.stageFrontLight.target.position.set(0, 2, -1);
     this.stageRimLight = new THREE.DirectionalLight('#c084fc', 0.75);
     this.stageRimLight.position.set(-8, 9, -8);
+    this.hemiLight = new THREE.HemisphereLight('#9fb4ff', '#1e1b2e', 0.55);
+    this.sunLight = new THREE.DirectionalLight('#ffdfb0', 0);
+    this.sunLight.position.set(18, 22, 16);
+    this.stageWashL = new THREE.PointLight('#ec4899', 0, 26, 1.4);
+    this.stageWashR = new THREE.PointLight('#38bdf8', 0, 26, 1.4);
+    this.venueLightingProfile = 'livehouse';
     this.scene.add(
       this.ambientLight,
       this.houseLight,
       this.stageFrontLight,
       this.stageFrontLight.target,
-      this.stageRimLight
+      this.stageRimLight,
+      this.hemiLight,
+      this.sunLight,
+      this.stageWashL,
+      this.stageWashR
     );
 
     // 动态元素列表
@@ -552,6 +597,8 @@ export class LiveStageEngine {
     this.area = area || venue.areas[0];
     this.group = group;
     this.oshiId = oshiId;
+    this.venueLightingProfile = venue.outdoor ? 'outdoor' : venue.isArena ? 'arena' : 'livehouse';
+    this._applyVenueLightingProfile(venue);
 
     this._clearGroup(this.venueGroup);
     this._clearGroup(this.idolGroup);
@@ -1168,8 +1215,7 @@ export class LiveStageEngine {
   }
 
   async _buildStarryVenueAsync(v, loadToken) {
-    this.scene.background = new THREE.Color('#070712');
-    this.scene.fog = new THREE.FogExp2('#070712', 0.014);
+    this._applyVenueLightingProfile(v);
     this.onVenueLoadingChange?.(true, v.shortName);
 
     try {
@@ -1209,9 +1255,9 @@ export class LiveStageEngine {
     // 1. 地面
     const floorGeo = new THREE.PlaneGeometry(v.floorWidth + 14, v.floorDepth + 24);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: v.outdoor ? '#101d19' : '#0f101d',
-      roughness: 0.85,
-      metalness: 0.15,
+      color: v.outdoor ? '#1d3a27' : '#0f101d',
+      roughness: v.outdoor ? 0.92 : 0.85,
+      metalness: v.outdoor ? 0.04 : 0.15,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -1276,6 +1322,40 @@ export class LiveStageEngine {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 1.14, 8), railMat);
         post.position.set(x, 0.57, 0);
         grp.add(post);
+      }
+      if (isFront) {
+        // 真实演唱会 Mojo 防冲铁马细节：防踩踢板 + 防滑底座 + 加粗圆润扶手 + 斜撑加固立柱
+        const plateMat = new THREE.MeshStandardMaterial({
+          color: '#2a3345',
+          metalness: 0.68,
+          roughness: 0.36,
+        });
+        const kickPlate = new THREE.Mesh(new THREE.BoxGeometry(width, 0.72, 0.045), plateMat);
+        kickPlate.position.set(0, 0.44, -0.05);
+        kickPlate.rotation.x = -0.12;
+        grp.add(kickPlate);
+
+        const basePlate = new THREE.Mesh(new THREE.BoxGeometry(width, 0.035, 0.42), plateMat);
+        basePlate.position.set(0, 0.018, -0.06);
+        grp.add(basePlate);
+
+        const handleMat = new THREE.MeshStandardMaterial({
+          color: '#334155',
+          metalness: 0.88,
+          roughness: 0.22,
+        });
+        const handRail = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, width, 12), handleMat);
+        handRail.rotation.z = Math.PI / 2;
+        handRail.position.set(0, 1.16, 0);
+        grp.add(handRail);
+
+        const footMat = new THREE.MeshStandardMaterial({ color: '#1b2230', metalness: 0.72, roughness: 0.34 });
+        for (let x = -width / 2 + 0.5; x <= width / 2 - 0.5; x += 1.5) {
+          const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 1.28, 6), footMat);
+          brace.position.set(x, 0.62, -0.13);
+          brace.rotation.x = -0.32;
+          grp.add(brace);
+        }
       }
       grp.position.set(0, 0, zPos);
       this.venueGroup.add(grp);
@@ -1343,8 +1423,18 @@ export class LiveStageEngine {
 
     // 7. 场馆外壳与看台
     if (v.outdoor) {
-      this.scene.background = new THREE.Color('#090d22');
-      this.scene.fog = new THREE.FogExp2('#090d22', 0.009);
+      const skyDome = new THREE.Mesh(
+        new THREE.SphereGeometry(92, 24, 16),
+        new THREE.MeshBasicMaterial({
+          map: createOutdoorFestivalSkyTexture(),
+          side: THREE.BackSide,
+          fog: false,
+          depthWrite: false,
+        })
+      );
+      skyDome.position.set(0, 0, v.floorDepth * 0.35);
+      this.venueGroup.add(skyDome);
+
       const starPos = [];
       for (let i = 0; i < 600; i++) {
         const theta = Math.random() * Math.PI * 2;
@@ -1355,10 +1445,32 @@ export class LiveStageEngine {
       const starGeo = new THREE.BufferGeometry();
       starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
       this.venueGroup.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: '#e2e8f0', size: 0.45 })));
-    } else {
-      this.scene.background = new THREE.Color('#060611');
-      this.scene.fog = new THREE.FogExp2('#060611', v.isArena ? 0.011 : 0.018);
 
+      // 室外音乐节巨型金属桁架 PA 塔架柱 + 高跨龙门架
+      const towerMetalMat = new THREE.MeshStandardMaterial({ color: '#2b3048', metalness: 0.78, roughness: 0.3 });
+      const paMat = new THREE.MeshStandardMaterial({ color: '#141726', roughness: 0.7, metalness: 0.25 });
+      const towerX = v.stageWidth * 0.54;
+      const towerZ = 2.95;
+      [-1, 1].forEach((dir) => {
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.62, 12.5, 0.62), towerMetalMat);
+        tower.position.set(dir * towerX, 6.25, towerZ);
+        this.venueGroup.add(tower);
+        for (let y = 1.2; y < 12.2; y += 1.6) {
+          const ringSeg = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.95), towerMetalMat);
+          ringSeg.position.set(dir * towerX, y, towerZ);
+          this.venueGroup.add(ringSeg);
+        }
+        const paStack = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.6, 1.25), paMat);
+        paStack.position.set(dir * towerX, 10.2, towerZ);
+        this.venueGroup.add(paStack);
+      });
+      const gantry = new THREE.Mesh(new THREE.BoxGeometry(towerX * 2 + 0.8, 0.55, 0.55), towerMetalMat);
+      gantry.position.set(0, 12.3, towerZ);
+      this.venueGroup.add(gantry);
+      const gantryLower = new THREE.Mesh(new THREE.BoxGeometry(towerX * 2 + 0.8, 0.35, 0.4), towerMetalMat);
+      gantryLower.position.set(0, 11.55, towerZ);
+      this.venueGroup.add(gantryLower);
+    } else {
       const hall = new THREE.Mesh(
         new THREE.BoxGeometry(v.floorWidth + 10, v.ceilingHeight, v.floorDepth + 24),
         new THREE.MeshStandardMaterial({ color: '#0c0d1b', roughness: 0.9, side: THREE.BackSide })
@@ -1392,33 +1504,257 @@ export class LiveStageEngine {
             ring.rotation.x = Math.PI / 2;
             ring.position.set(0, v.ceilingHeight - 2.2, 10);
             this.venueGroup.add(ring);
+
+            // 外圈青蓝发光穹顶环 + 8 盏沿环悬吊发光灯头球
+            const outerRing = new THREE.Mesh(
+              new THREE.TorusGeometry(14.5, 0.22, 10, 64),
+              new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+            );
+            outerRing.rotation.x = Math.PI / 2;
+            outerRing.position.set(0, v.ceilingHeight - 2.65, 10);
+            this.venueGroup.add(outerRing);
+
+            for (let i = 0; i < 8; i++) {
+              const a = (i / 8) * Math.PI * 2;
+              const lamp = new THREE.Mesh(
+                new THREE.SphereGeometry(0.34, 12, 10),
+                new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? '#38bdf8' : '#c084fc' })
+              );
+              lamp.position.set(Math.cos(a) * 14.5, v.ceilingHeight - 2.35, 10 + Math.sin(a) * 14.5);
+              this.venueGroup.add(lamp);
+            }
           }
         });
       }
     }
   }
 
-  _buildSpotlights(v) {
-    const beamCount = 6;
-    const beamH = 16;
-    const coneGeo = new THREE.ConeGeometry(2.6, beamH, 16, 1, true);
-    coneGeo.translate(0, -beamH / 2, 0);
+  _applyVenueLightingProfile(v) {
+    if (!v) return;
+    const profile = v.outdoor ? 'outdoor' : v.isArena ? 'arena' : 'livehouse';
+    this.venueLightingProfile = profile;
 
-    const palette = ['#ec4899', '#a855f7', '#38bdf8', '#f43f5e', '#22d3ee', '#c084fc'];
-    for (let i = 0; i < beamCount; i++) {
+    if (profile === 'outdoor') {
+      // 室外音乐节：明亮通透的夏日黄金时刻露天大场
+      this.ambientLight.color.set('#ffd9b3');
+      this.ambientLight.intensity = 1.12;
+      this.hemiLight.color.set('#93c5fd');
+      this.hemiLight.groundColor.set('#28462c');
+      this.hemiLight.intensity = 0.88;
+      this.sunLight.intensity = 1.25;
+      this.stageFrontLight.intensity = 46;
+      this.stageRimLight.color.set('#fdba74');
+      this.stageRimLight.intensity = 1.15;
+      this.stageWashL.position.set(-8.5, v.stageHeight + 4.2, 3.5);
+      this.stageWashR.position.set(8.5, v.stageHeight + 4.2, 3.5);
+      this.scene.background = new THREE.Color('#1d2042');
+      this.scene.fog = new THREE.FogExp2('#2a2346', 0.0055);
+      return;
+    }
+
+    if (profile === 'arena') {
+      // 万人体育馆：宏伟蓝紫巨蛋穹顶气场
+      this.ambientLight.color.set('#6474b8');
+      this.ambientLight.intensity = 0.86;
+      this.hemiLight.color.set('#60a5fa');
+      this.hemiLight.groundColor.set('#141830');
+      this.hemiLight.intensity = 0.62;
+      this.sunLight.intensity = 0;
+      this.stageFrontLight.intensity = 76;
+      this.stageRimLight.color.set('#38bdf8');
+      this.stageRimLight.intensity = 1.25;
+      this.stageWashL.position.set(-9.5, v.stageHeight + 4.8, 4.2);
+      this.stageWashR.position.set(9.5, v.stageHeight + 4.8, 4.2);
+      this.scene.background = new THREE.Color('#060918');
+      this.scene.fog = new THREE.FogExp2('#080d22', 0.0068);
+      return;
+    }
+
+    // 室内地偶 Livehouse：通透有活力的炫彩舞台
+    this.ambientLight.color.set('#736aa8');
+    this.ambientLight.intensity = 0.88;
+    this.hemiLight.color.set('#a78bfa');
+    this.hemiLight.groundColor.set('#221836');
+    this.hemiLight.intensity = 0.52;
+    this.sunLight.intensity = 0;
+    this.stageFrontLight.intensity = 62;
+    this.stageRimLight.color.set('#f472b6');
+    this.stageRimLight.intensity = 1.05;
+    const washSpan = Math.min(6.5, v.stageWidth * 0.42);
+    this.stageWashL.position.set(-washSpan, v.stageHeight + 2.6, 2.8);
+    this.stageWashR.position.set(washSpan, v.stageHeight + 2.6, 2.8);
+    this.scene.background = new THREE.Color('#090816');
+    this.scene.fog = new THREE.FogExp2('#0c0a1d', 0.012);
+  }
+
+  _buildSpotlights(v) {
+    const profile = this.venueLightingProfile || (v.outdoor ? 'outdoor' : v.isArena ? 'arena' : 'livehouse');
+    const pushBeam = (opts) => {
+      const {
+        color,
+        x,
+        y,
+        z,
+        radius,
+        height,
+        role,
+        phase = 0,
+        opacity = 0.14,
+        central = false,
+        orbitAngle = 0,
+        coneSegments = 14,
+        initRotX = 0,
+        initRotZ = 0,
+      } = opts;
+      const geo = new THREE.ConeGeometry(radius, height, coneSegments, 1, true);
+      geo.translate(0, -height / 2, 0);
       const mat = new THREE.MeshBasicMaterial({
-        color: palette[i % palette.length],
+        color,
         transparent: true,
-        opacity: 0.14,
+        opacity,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const mesh = new THREE.Mesh(coneGeo, mat);
-      const x = (i / (beamCount - 1) - 0.5) * (v.stageWidth * 0.85);
-      mesh.position.set(x, Math.min(v.ceilingHeight - 0.35, 10.5), 1.4);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.x = initRotX;
+      mesh.rotation.z = initRotZ;
       this.fxGroup.add(mesh);
-      this.spotBeams.push({ mesh, mat, baseX: x, phase: i * 1.15 });
+      this.spotBeams.push({
+        mesh,
+        mat,
+        color,
+        baseColor: new THREE.Color(color),
+        baseX: x,
+        baseY: y,
+        baseZ: z,
+        role,
+        phase,
+        beamH: height,
+        central,
+        orbitAngle,
+      });
+    };
+
+    if (profile === 'outdoor') {
+      // 室外音乐节：6 束舞台顶架彩光 + 6 束塔顶射向暮色夜空的超长远距探照光柱
+      const topPalette = ['#fdba74', '#fb7185', '#38bdf8', '#c084fc', '#facc15', '#f472b6'];
+      const topY = Math.min(v.ceilingHeight - 1.0, 11.2);
+      for (let i = 0; i < 6; i++) {
+        const x = (i / 5 - 0.5) * (v.stageWidth * 0.86);
+        pushBeam({
+          color: topPalette[i % topPalette.length],
+          x,
+          y: topY,
+          z: 1.6,
+          radius: 2.4,
+          height: 22,
+          role: 'top',
+          phase: i * 1.05,
+          central: i === 2 || i === 3,
+          initRotX: 0.22,
+        });
+      }
+      const skyPalette = ['#fff1d6', '#fde68a', '#bae6fd', '#fde68a', '#fff1d6', '#bae6fd'];
+      const towerX = v.stageWidth * 0.54;
+      for (let i = 0; i < 6; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const k = Math.floor(i / 2);
+        pushBeam({
+          color: skyPalette[i],
+          x: side * towerX,
+          y: 12.35,
+          z: 2.85 + k * 0.45,
+          radius: 1.5,
+          height: 34,
+          role: 'sky_search',
+          phase: i * 0.9,
+          initRotX: Math.PI + 0.18,
+          initRotZ: side * 0.18,
+        });
+      }
+      return;
+    }
+
+    if (profile === 'arena') {
+      // 万人体育馆：8 束高空穹顶环俯照光柱 + 6 束舞台前沿锐利扇形激光
+      const domePalette = ['#38bdf8', '#818cf8', '#c084fc', '#38bdf8', '#f472b6', '#60a5fa', '#a855f7', '#22d3ee'];
+      const domeY = v.ceilingHeight - 2.2;
+      for (let i = 0; i < 8; i++) {
+        const orbitAngle = -Math.PI / 2 + (i - 3.5) * (Math.PI / 4);
+        const x = Math.cos(orbitAngle) * 10;
+        const z = 10 + Math.sin(orbitAngle) * 10;
+        pushBeam({
+          color: domePalette[i % domePalette.length],
+          x,
+          y: domeY,
+          z,
+          radius: 2.6,
+          height: 18,
+          role: 'dome',
+          phase: i * 0.8,
+          central: i === 3 || i === 4,
+          orbitAngle,
+          initRotX: Math.sin(orbitAngle) * 0.26,
+          initRotZ: -Math.cos(orbitAngle) * 0.26,
+        });
+      }
+      const laserPalette = ['#22d3ee', '#38bdf8', '#e0f2fe', '#818cf8', '#38bdf8', '#22d3ee'];
+      for (let i = 0; i < 6; i++) {
+        const x = (i / 5 - 0.5) * (v.stageWidth * 0.8);
+        pushBeam({
+          color: laserPalette[i],
+          x,
+          y: v.stageHeight + 0.25,
+          z: 2.45,
+          radius: 1.15,
+          height: 22,
+          role: 'laser_fan',
+          phase: i * 0.75,
+          coneSegments: 12,
+          initRotX: Math.PI + 0.42,
+        });
+      }
+      return;
+    }
+
+    // 室内地偶 Livehouse：6 束顶挂主光柱 + 4 束舞台后沿低位斜射逆光（生诞祭偏樱粉暖金）
+    const isBirthday = v.id === 'lianlian-birthday';
+    const topPalette = isBirthday
+      ? ['#f472b6', '#f9a8d4', '#ffd166', '#fb7185', '#f472b6', '#fde68a']
+      : ['#ec4899', '#a855f7', '#38bdf8', '#f43f5e', '#facc15', '#c084fc'];
+    const topY = Math.min(v.ceilingHeight - 0.35, 10.5);
+    for (let i = 0; i < 6; i++) {
+      const x = (i / 5 - 0.5) * (v.stageWidth * 0.85);
+      pushBeam({
+        color: topPalette[i % topPalette.length],
+        x,
+        y: topY,
+        z: 1.4,
+        radius: 2.3,
+        height: 16,
+        role: 'top',
+        phase: i * 1.15,
+        central: i === 2 || i === 3,
+        initRotX: 0.24,
+      });
+    }
+    const upPalette = ['#ec4899', '#38bdf8', '#a855f7', '#facc15'];
+    for (let i = 0; i < 4; i++) {
+      const x = (i / 3 - 0.5) * (v.stageWidth * 0.72);
+      pushBeam({
+        color: upPalette[i],
+        x,
+        y: v.stageHeight + 0.35,
+        z: -v.stageDepth + 3.0,
+        radius: 1.4,
+        height: 14,
+        role: 'uplight',
+        phase: i * 1.3,
+        initRotX: Math.PI + 0.25,
+        initRotZ: (i - 1.5) * 0.16,
+      });
     }
   }
 
@@ -2438,21 +2774,115 @@ export class LiveStageEngine {
   }
 
   _updateEffects(dt, elapsed, energy, beatPhase, isOchisabi) {
-    const targetHouse = this.mode === 'finale' ? 2.4 : 0;
+    const profile = this.venueLightingProfile || 'livehouse';
+    const baseAmbient = profile === 'outdoor' ? 1.12 : profile === 'arena' ? 0.86 : 0.88;
+    const baseHouse = profile === 'outdoor' ? 0.22 : 0;
+    const isFinale = this.mode === 'finale';
+    const targetHouse = isFinale ? 2.4 : baseHouse;
     this.houseLight.intensity += (targetHouse - this.houseLight.intensity) * Math.min(1, dt * 2.5);
-    this.ambientLight.intensity = this.mode === 'finale' ? 1.85 : 0.92;
+    const targetAmbient = isFinale ? baseAmbient + 0.85 : baseAmbient;
+    this.ambientLight.intensity += (targetAmbient - this.ambientLight.intensity) * Math.min(1, dt * 2.2);
 
     const eff = this.effectIntensity;
-    this.spotBeams.forEach((b, i) => {
-      if (this.mode === 'finale') {
+
+    // 双舞台侧彩色洗墙/洗人海动感点光
+    const washL = this.stageWashL;
+    const washR = this.stageWashR;
+    if (washL && washR) {
+      if (isFinale) {
+        const soft = 5 * eff;
+        washL.intensity += (soft - washL.intensity) * Math.min(1, dt * 2.5);
+        washR.intensity += (soft - washR.intensity) * Math.min(1, dt * 2.5);
+      } else if (isOchisabi) {
+        washL.color.copy(WASH_PALETTE[2]);
+        washR.color.copy(WASH_PALETTE[1]);
+        const softTarget = 3.2 * eff;
+        washL.intensity += (softTarget - washL.intensity) * Math.min(1, dt * 4);
+        washR.intensity += (softTarget - washR.intensity) * Math.min(1, dt * 4);
+      } else if (energy > 0.55) {
+        const step = Math.floor(elapsed * (2.2 + energy * 2.4)) % WASH_PALETTE.length;
+        washL.color.copy(WASH_PALETTE[step]);
+        washR.color.copy(WASH_PALETTE[(step + 1) % WASH_PALETTE.length]);
+        const range = profile === 'arena' ? [24, 42] : profile === 'outdoor' ? [12, 24] : [18, 34];
+        const beatFlash = beatPhase < 0.12 ? 1 + (1 - beatPhase / 0.12) * 0.9 : 1;
+        const target = (range[0] + (range[1] - range[0]) * Math.min(1, (energy - 0.55) / 0.45)) * beatFlash * eff;
+        washL.intensity += (target - washL.intensity) * Math.min(1, dt * 9);
+        washR.intensity += (target - washR.intensity) * Math.min(1, dt * 9);
+      } else {
+        washL.color.copy(WASH_PALETTE[0]);
+        washR.color.copy(WASH_PALETTE[1]);
+        const lowTarget = (profile === 'outdoor' ? 7 : 8) * eff;
+        washL.intensity += (lowTarget - washL.intensity) * Math.min(1, dt * 3.5);
+        washR.intensity += (lowTarget - washR.intensity) * Math.min(1, dt * 3.5);
+      }
+    }
+
+    this.spotBeams.forEach((b) => {
+      if (isFinale) {
         b.mat.opacity = 0.02;
         return;
       }
-      const speed = isOchisabi ? 0.45 : 1.35;
-      b.mesh.rotation.z = Math.sin(elapsed * speed + b.phase) * 0.46;
-      b.mesh.rotation.x = 0.24 + Math.cos(elapsed * (speed * 0.8) + b.phase) * 0.2;
-      const pulse = 0.08 + energy * 0.16 + (1 - beatPhase) * 0.08;
-      b.mat.opacity = (isOchisabi ? (i === 2 || i === 3 ? 0.22 : 0.03) : pulse) * eff;
+      const role = b.role || 'top';
+      const phase = b.phase || 0;
+
+      if (isOchisabi) {
+        if (!b.central) {
+          b.mat.color.copy(b.baseColor);
+          b.mat.opacity = 0.02 * eff;
+          return;
+        }
+        b.mat.color.copy(OCHISABI_WARM);
+        if (role === 'dome') {
+          b.mesh.rotation.x = Math.sin(b.orbitAngle) * 0.34;
+          b.mesh.rotation.z = -Math.cos(b.orbitAngle) * 0.34;
+        } else {
+          b.mesh.rotation.z = Math.sin(elapsed * 0.5 + phase) * 0.05;
+          b.mesh.rotation.x = 0.14;
+        }
+        b.mat.opacity = 0.34 * eff;
+        return;
+      }
+
+      b.mat.color.copy(b.baseColor);
+      const beatBoost = beatPhase < 0.12 ? (1 - beatPhase / 0.12) * 0.07 : 0;
+
+      if (role === 'uplight') {
+        const speed = 2.25;
+        b.mesh.rotation.x = Math.PI + 0.24 + Math.sin(elapsed * speed * 0.9 + phase) * 0.2;
+        b.mesh.rotation.z = Math.sin(elapsed * speed + phase) * 0.56;
+        b.mat.opacity = (0.16 + energy * 0.18 + (1 - beatPhase) * 0.08 + beatBoost) * eff;
+        return;
+      }
+      if (role === 'sky_search') {
+        b.mesh.rotation.x = Math.PI + 0.18 + Math.sin(elapsed * 0.55 + phase) * 0.32;
+        b.mesh.rotation.z = Math.sin(elapsed * 0.42 + phase * 1.3) * 0.48;
+        b.mat.opacity = (0.12 + energy * 0.12 + (1 - beatPhase) * 0.05 + beatBoost) * eff;
+        return;
+      }
+      if (role === 'dome') {
+        const tilt = 0.24 + Math.sin(elapsed * 1.05 + phase) * 0.12;
+        b.mesh.rotation.x = Math.sin(b.orbitAngle) * tilt;
+        b.mesh.rotation.z = -Math.cos(b.orbitAngle) * tilt;
+        b.mesh.rotation.y = Math.sin(elapsed * 0.4 + phase) * 0.1;
+        b.mat.opacity = (0.09 + energy * 0.11 + (1 - beatPhase) * 0.05 + beatBoost) * eff;
+        return;
+      }
+      if (role === 'laser_fan') {
+        const speed = 2.9;
+        b.mesh.rotation.x = Math.PI + 0.42 + Math.sin(elapsed * 2.4 + phase) * 0.2;
+        b.mesh.rotation.z = Math.sin(elapsed * speed + phase * 0.7) * 0.52;
+        b.mat.opacity = (0.2 + energy * 0.22 + (1 - beatPhase) * 0.08 + beatBoost) * eff;
+        return;
+      }
+
+      // top 主光柱：按场馆类型差异化摆幅与速度（Livehouse 高燃敏捷）
+      const topSpeed = profile === 'livehouse' ? 2.25 : profile === 'arena' ? 1.5 : 1.15;
+      const swingZ = profile === 'livehouse' ? 0.52 : profile === 'arena' ? 0.4 : 0.36;
+      const swingX = profile === 'livehouse' ? 0.22 : profile === 'arena' ? 0.18 : 0.14;
+      b.mesh.rotation.z = Math.sin(elapsed * topSpeed + phase) * swingZ;
+      b.mesh.rotation.x = 0.23 + Math.cos(elapsed * topSpeed * 0.8 + phase) * swingX;
+      const pulse = 0.1 + energy * 0.16 + (1 - beatPhase) * 0.08 + beatBoost;
+      b.mat.opacity = pulse * eff;
     });
 
     if (this.confettiMesh && this.confettiData.length) {

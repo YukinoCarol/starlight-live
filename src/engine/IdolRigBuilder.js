@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createContactShadowMesh, updateContactShadow } from './CharacterMeshKit';
 
 // 5 种差异化偶像发型，按成员自动分配
 const HAIRSTYLES = ['twintails', 'long', 'ponytail', 'bob', 'halfup'];
@@ -90,17 +91,17 @@ function createIdolFaceTexture(eyeColor, isWink = false) {
 function buildHairGroup(hairMat, ribbonMat, style) {
   const hair = new THREE.Group();
 
-  // 基础头顶发冠（带微棱面低多边形风格）
+  // 基础头顶发冠（顺滑圆润光泽发质）
   const crown = new THREE.Mesh(
-    new THREE.SphereGeometry(0.152, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.64),
+    new THREE.SphereGeometry(0.152, 16, 14, 0, Math.PI * 2, 0, Math.PI * 0.64),
     hairMat
   );
   crown.position.set(0, 0.015, -0.012);
   hair.add(crown);
 
-  // 分缝齐刘海（5片斜切发片）
+  // 分缝齐刘海（5片圆润发片）
   for (let i = -2; i <= 2; i++) {
-    const lock = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.125, 5), hairMat);
+    const lock = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.125, 14), hairMat);
     lock.position.set(i * 0.042, 0.055 - Math.abs(i) * 0.008, 0.132 - Math.abs(i) * 0.012);
     lock.rotation.set(0.18, 0, i * -0.1 + Math.PI);
     hair.add(lock);
@@ -108,7 +109,7 @@ function buildHairGroup(hairMat, ribbonMat, style) {
 
   // 两侧鬓角发束（修饰脸型）
   [-1, 1].forEach((side) => {
-    const sideLock = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.016, 0.24, 6), hairMat);
+    const sideLock = new THREE.Mesh(new THREE.CapsuleGeometry(0.021, 0.198, 4, 12), hairMat);
     sideLock.position.set(side * 0.135, -0.07, 0.045);
     sideLock.rotation.z = side * 0.1;
     hair.add(sideLock);
@@ -117,14 +118,15 @@ function buildHairGroup(hairMat, ribbonMat, style) {
   // 蝴蝶结工具函数
   const makeBow = (scale = 1) => {
     const bow = new THREE.Group();
-    const wingGeo = new THREE.ConeGeometry(0.032 * scale, 0.068 * scale, 4);
+    const wingGeo = new THREE.SphereGeometry(0.032 * scale, 12, 10);
+    wingGeo.scale(1.25, 0.72, 0.55);
     const lWing = new THREE.Mesh(wingGeo, ribbonMat);
     lWing.rotation.z = Math.PI / 2;
     lWing.position.x = -0.032 * scale;
     const rWing = new THREE.Mesh(wingGeo, ribbonMat);
     rWing.rotation.z = -Math.PI / 2;
     rWing.position.x = 0.032 * scale;
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.018 * scale, 6, 6), ribbonMat);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.018 * scale, 10, 10), ribbonMat);
     bow.add(lWing, rWing, knot);
     return bow;
   };
@@ -135,9 +137,9 @@ function buildHairGroup(hairMat, ribbonMat, style) {
       const tailPivot = new THREE.Group();
       tailPivot.position.set(side * 0.155, 0.08, -0.04);
       tailPivot.rotation.z = side * -0.28;
-      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.052, 0.24, 7), hairMat);
+      const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.156, 4, 12), hairMat);
       upper.position.y = -0.11;
-      const lower = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.24, 7), hairMat);
+      const lower = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.24, 12), hairMat);
       lower.rotation.x = Math.PI;
       lower.position.y = -0.34;
       const bow = makeBow(1.0);
@@ -145,16 +147,16 @@ function buildHairGroup(hairMat, ribbonMat, style) {
       tailPivot.add(upper, lower, bow);
       hair.add(tailPivot);
     });
-    const backShort = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.135, 0.18, 8), hairMat);
+    const backShort = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.135, 0.18, 14), hairMat);
     backShort.position.set(0, -0.06, -0.05);
     hair.add(backShort);
   } else if (style === 'ponytail') {
     const pony = new THREE.Group();
     pony.position.set(0, 0.09, -0.14);
     pony.rotation.x = 0.42;
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.068, 0.24, 7), hairMat);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.054, 0.132, 4, 12), hairMat);
     upper.position.y = -0.12;
-    const lower = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.26, 7), hairMat);
+    const lower = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.26, 12), hairMat);
     lower.rotation.x = Math.PI;
     lower.position.y = -0.36;
     const bow = makeBow(1.15);
@@ -163,7 +165,7 @@ function buildHairGroup(hairMat, ribbonMat, style) {
     hair.add(pony);
   } else if (style === 'long') {
     // 披肩大长发 + 侧边发饰
-    const backMain = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.185, 0.46, 9), hairMat);
+    const backMain = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.185, 0.46, 16), hairMat);
     backMain.position.set(0, -0.19, -0.075);
     backMain.rotation.x = 0.1;
     hair.add(backMain);
@@ -173,16 +175,16 @@ function buildHairGroup(hairMat, ribbonMat, style) {
     hair.add(bow);
   } else if (style === 'bob') {
     // 俏皮内扣短发 + 顶饰发箍
-    const bob = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.155, 0.22, 10), hairMat);
+    const bob = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.155, 0.22, 14), hairMat);
     bob.position.set(0, -0.075, -0.035);
     hair.add(bob);
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.014, 6, 16, Math.PI), ribbonMat);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.014, 6, 20, Math.PI), ribbonMat);
     band.position.set(0, 0.035, 0.02);
     band.rotation.x = -0.25;
     hair.add(band);
   } else {
     // 公主半扎发 (halfup)
-    const back = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.165, 0.36, 9), hairMat);
+    const back = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.165, 0.36, 14), hairMat);
     back.position.set(0, -0.15, -0.065);
     const bow = makeBow(1.1);
     bow.position.set(0, 0.07, -0.145);
@@ -214,8 +216,8 @@ export function buildArticulatedIdol(member, index, total, stageWidth, stageHeig
   const skinMat = new THREE.MeshStandardMaterial({ color: '#ffe5d8', roughness: 0.52 });
   const hairMat = new THREE.MeshStandardMaterial({
     color: member.hairColor || '#24182a',
-    roughness: 0.48,
-    flatShading: true,
+    roughness: 0.42,
+    metalness: 0.04,
   });
   const ribbonMat = new THREE.MeshStandardMaterial({
     color: member.color === '#f8fafc' ? '#ec4899' : '#ffffff',
@@ -229,27 +231,33 @@ export function buildArticulatedIdol(member, index, total, stageWidth, stageHeig
 
   // ==================== 下半身：分层百褶裙 + 髋/膝/靴双腿 ====================
   // 内衬白色荷叶蓬裙
-  const petticoat = new THREE.Mesh(new THREE.ConeGeometry(0.285, 0.31, 14), whiteMat);
+  const petticoat = new THREE.Mesh(new THREE.ConeGeometry(0.285, 0.31, 20), whiteMat);
   petticoat.position.y = -0.12;
   pelvis.add(petticoat);
 
   // 外层成员色 A 字演出裙（带立体褶皱质感）
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.275, 0.30, 12), outfitMat);
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.275, 0.30, 20), outfitMat);
   skirt.position.y = -0.105;
   pelvis.add(skirt);
 
   // 裙摆白边滚条
-  const skirtTrim = new THREE.Mesh(new THREE.TorusGeometry(0.272, 0.014, 6, 16), whiteMat);
+  const skirtTrim = new THREE.Mesh(new THREE.TorusGeometry(0.272, 0.014, 6, 20), whiteMat);
   skirtTrim.rotation.x = Math.PI / 2;
   skirtTrim.position.y = -0.245;
   pelvis.add(skirtTrim);
+
+  // 第二道柔白荷叶边饰圈
+  const skirtRuffle = new THREE.Mesh(new THREE.TorusGeometry(0.238, 0.012, 6, 20), whiteMat);
+  skirtRuffle.rotation.x = Math.PI / 2;
+  skirtRuffle.position.y = -0.18;
+  pelvis.add(skirtRuffle);
 
   // 构建分层双腿（大腿 -> 膝盖球关节 -> 小腿/白袜 -> 厚底演出靴）
   const buildLeg = (side) => {
     const hip = new THREE.Group();
     hip.position.set(side * 0.088, -0.06, 0);
 
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.34, 8), skinMat);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.24, 4, 10), skinMat);
     thigh.position.y = -0.17;
     hip.add(thigh);
 
@@ -257,25 +265,39 @@ export function buildArticulatedIdol(member, index, total, stageWidth, stageHeig
     knee.position.y = -0.35;
     hip.add(knee);
 
-    const kneeJoint = new THREE.Mesh(new THREE.SphereGeometry(0.047, 8, 8), skinMat);
+    const kneeJoint = new THREE.Mesh(new THREE.SphereGeometry(0.047, 10, 10), skinMat);
     knee.add(kneeJoint);
 
     // 裸露小腿上段
-    const calfSkin = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.041, 0.14, 8), skinMat);
+    const calfSkin = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.06, 4, 10), skinMat);
     calfSkin.position.y = -0.07;
     knee.add(calfSkin);
 
     // 白色中筒袜
-    const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.039, 0.21, 8), whiteMat);
+    const sock = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.13, 4, 10), whiteMat);
     sock.position.y = -0.24;
     knee.add(sock);
 
-    // 白色厚底演出短靴
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.11, 0.165), whiteMat);
-    boot.position.set(0, -0.38, 0.025);
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.038, 0.175), darkBeltMat);
-    sole.position.set(0, -0.435, 0.025);
-    knee.add(boot, sole);
+    // 圆润偶像厚底演出靴
+    const bootGeo = new THREE.CapsuleGeometry(0.048, 0.082, 4, 10);
+    bootGeo.rotateX(Math.PI / 2);
+    bootGeo.scale(0.95, 0.92, 1.0);
+    const boot = new THREE.Mesh(bootGeo, whiteMat);
+    boot.position.set(0, -0.40, 0.03);
+    const bootShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.046, 0.045, 0.095, 10),
+      whiteMat
+    );
+    bootShaft.position.set(0, -0.355, 0.01);
+    const bootCuff = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.009, 6, 12), whiteMat);
+    bootCuff.rotation.x = Math.PI / 2;
+    bootCuff.position.set(0, -0.312, 0.01);
+    const soleGeo = new THREE.CapsuleGeometry(0.052, 0.088, 4, 10);
+    soleGeo.rotateX(Math.PI / 2);
+    soleGeo.scale(0.98, 0.42, 1.0);
+    const sole = new THREE.Mesh(soleGeo, darkBeltMat);
+    sole.position.set(0, -0.433, 0.03);
+    knee.add(boot, bootShaft, bootCuff, sole);
 
     return { hip, knee };
   };
@@ -304,13 +326,24 @@ export function buildArticulatedIdol(member, index, total, stageWidth, stageHeig
   collar.position.y = 0.35;
   torso.add(collar);
 
-  const chestBadge = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.085, 0.045), whiteMat);
-  chestBadge.position.set(0, 0.26, 0.112);
-  torso.add(chestBadge);
+  const scarfBase = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), whiteMat);
+  scarfBase.scale.set(1.35, 0.82, 0.5);
+  scarfBase.position.set(0, 0.262, 0.112);
+  torso.add(scarfBase);
 
-  const chestKnot = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.055), outfitMat);
-  chestKnot.position.set(0, 0.26, 0.125);
-  torso.add(chestKnot);
+  const chestBow = new THREE.Group();
+  chestBow.position.set(0, 0.264, 0.132);
+  const chestWingGeo = new THREE.ConeGeometry(0.027, 0.064, 12);
+  const chestWingL = new THREE.Mesh(chestWingGeo, outfitMat);
+  chestWingL.rotation.z = Math.PI / 2;
+  chestWingL.position.x = -0.034;
+  const chestWingR = new THREE.Mesh(chestWingGeo, outfitMat);
+  chestWingR.rotation.z = -Math.PI / 2;
+  chestWingR.position.x = 0.034;
+  const chestKnot = new THREE.Mesh(new THREE.SphereGeometry(0.017, 12, 10), outfitMat);
+  chestKnot.position.z = 0.008;
+  chestBow.add(chestWingL, chestWingR, chestKnot);
+  torso.add(chestBow);
 
   // ==================== 头部与多边形发型 ====================
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.09, 8), skinMat);
@@ -330,6 +363,18 @@ export function buildArticulatedIdol(member, index, total, stageWidth, stageHeig
   headMesh.rotation.y = -Math.PI / 2;
   headPivot.add(headMesh);
 
+  // 精致小巧 3D 双耳与微挺小鼻尖
+  const earGeo = new THREE.SphereGeometry(0.022, 8, 8);
+  earGeo.scale(0.58, 1.0, 0.8);
+  const leftEar = new THREE.Mesh(earGeo, skinMat);
+  leftEar.position.set(-0.137, 0.0, -0.005);
+  const rightEar = new THREE.Mesh(earGeo, skinMat);
+  rightEar.position.set(0.137, 0.0, -0.005);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 8), skinMat);
+  nose.scale.set(0.85, 0.85, 1.15);
+  nose.position.set(0, -0.022, 0.134);
+  headPivot.add(leftEar, rightEar, nose);
+
   const hairStyle = HAIRSTYLES[index % HAIRSTYLES.length];
   const hairGroup = buildHairGroup(hairMat, ribbonMat, hairStyle);
   headPivot.add(hairGroup);
@@ -346,7 +391,7 @@ export function buildArticulatedIdol(member, index, total, stageWidth, stageHeig
     shoulder.add(sleeve);
 
     // 上臂
-    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.22, 8), skinMat);
+    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.16, 4, 10), skinMat);
     upperArm.position.y = -0.14;
     shoulder.add(upperArm);
 
@@ -355,16 +400,22 @@ export function buildArticulatedIdol(member, index, total, stageWidth, stageHeig
     elbow.position.y = -0.25;
     shoulder.add(elbow);
 
-    const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(0.032, 7, 7), skinMat);
+    const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), skinMat);
     elbow.add(elbowCap);
 
     // 前臂
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.026, 0.22, 8), skinMat);
+    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.027, 0.16, 4, 10), skinMat);
     forearm.position.y = -0.11;
     elbow.add(forearm);
 
+    // 成员色小丝带手环
+    const wristRibbon = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.007, 6, 12), outfitMat);
+    wristRibbon.rotation.x = Math.PI / 2;
+    wristRibbon.position.y = -0.207;
+    elbow.add(wristRibbon);
+
     // 手掌
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), skinMat);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 10), skinMat);
     hand.position.y = -0.235;
     elbow.add(hand);
 
@@ -408,8 +459,14 @@ export function buildArticulatedIdol(member, index, total, stageWidth, stageHeig
   });
   const floorRing = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.36, 20), ringMat);
   floorRing.rotation.x = -Math.PI / 2;
-  floorRing.position.y = 0.015;
+  floorRing.position.y = 0.018;
   root.add(floorRing);
+
+  // 柔和舞台脚底接地接触阴影
+  const contactShadow = createContactShadowMesh();
+  contactShadow.scale.set(0.88, 1, 0.88);
+  contactShadow.position.y = 0.012;
+  root.add(contactShadow);
 
   root.position.set(baseX, baseY, baseZ);
 
@@ -427,6 +484,7 @@ export function buildArticulatedIdol(member, index, total, stageWidth, stageHeig
     leftLeg,
     rightLeg,
     floorRing,
+    contactShadow,
     baseX,
     baseY,
     baseZ,
@@ -482,6 +540,7 @@ export function animateArticulatedIdol(idol, { dt, elapsed, exactBeat, beatPhase
   const hop = isResTarget ? 0 : Math.abs(Math.sin(beatPhase * Math.PI)) * (isOchisabi ? 0.035 : 0.14);
   idol.root.position.y = idol.baseY + hop;
   idol.pelvis.position.y = 0.84 - crouch;
+  updateContactShadow(idol.contactShadow, hop, true);
 
   if (isResTarget) {
     // 面向玩家并甜美歪头
