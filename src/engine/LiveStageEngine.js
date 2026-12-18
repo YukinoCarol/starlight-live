@@ -1770,10 +1770,19 @@ export class LiveStageEngine {
 
       if (this.specialPose.type === 'lift' || this.specialPose.type === 'cavalry_ride') {
         const targetLiftY = this.specialPose.type === 'cavalry_ride' ? 1.74 : 1.66;
-        const enterK = Math.min(1, elapsedPose / 0.28);
         const exitK = Math.min(1, Math.max(0, this.specialPose.timer / 0.45));
         const bob = this.specialPose.type === 'cavalry_ride' ? Math.abs(Math.sin(elapsed * 10.5)) * 0.14 : Math.sin(elapsed * 5.2) * 0.04;
-        specialY = (startY + (targetLiftY - startY) * enterK) * exitK + bob * exitK;
+        if (this.specialPose.type === 'lift' && startY < 0.25) {
+          const climbDur = 0.62;
+          const climbP = Math.min(1, elapsedPose / climbDur);
+          this.specialPose.liftClimbProgress = climbP;
+          const enterK = climbP < 1 ? (1 - Math.pow(1 - climbP, 2.4)) : 1;
+          specialY = (startY + (targetLiftY - startY) * enterK) * exitK + bob * exitK * (climbP >= 1 ? 1 : 0);
+        } else {
+          this.specialPose.liftClimbProgress = 1;
+          const enterK = Math.min(1, elapsedPose / 0.28);
+          specialY = (startY + (targetLiftY - startY) * enterK) * exitK + bob * exitK;
+        }
         if (this.specialPose.type === 'cavalry_ride') {
           roll = Math.sin(elapsed * 7.5) * 0.1 * this.cameraShakeScale;
           const halfW = Math.max(2.2, this.venue.floorWidth * 0.36);
@@ -2113,19 +2122,43 @@ export class LiveStageEngine {
           }
 
           if (!choreo.controlsLegs) {
-            const squatBend = Math.min(1.08, masaiState.squatAmount * 0.92 + masaiState.tateKnee + masaiState.landingSquash * 0.52);
-            const tuckBend = masaiState.apexTuck * 0.92;
-            const baseKnee = this.masai.sulking ? 1.45 : Math.max(squatBend, tuckBend);
-
-            av.leftLeg.hip.rotation.set(baseKnee * 0.88, 0, 0);
-            av.leftLeg.knee.rotation.set(-baseKnee * 1.52, 0, 0);
-
-            if (masaiState.kickPhase > 0.05) {
-              av.rightLeg.hip.rotation.set(masaiState.kickPhase * 1.25, 0, 0);
-              av.rightLeg.knee.rotation.set(-masaiState.kickPhase * 0.25, 0, 0);
+            const isPlayerLifting = this.specialPose?.type === 'lift' || this.specialPose?.type === 'cavalry_ride';
+            if (isPlayerLifting) {
+              const climbP = this.specialPose.liftClimbProgress ?? 1;
+              if (climbP < 1) {
+                const stepUp = Math.sin(climbP * Math.PI);
+                av.torsoPivot.rotation.x = -0.38 * (1 - climbP * 0.75);
+                if (!armRes.tookControl && !wotageiActive) {
+                  av.leftArm.shoulder.rotation.set(1.15 + climbP * 1.15, 0, -0.26);
+                  av.leftArm.elbow.rotation.set(0.88 - climbP * 0.42, 0, 0);
+                  av.rightArm.shoulder.rotation.set(1.15 + climbP * 1.15, 0, 0.26);
+                  av.rightArm.elbow.rotation.set(0.88 - climbP * 0.42, 0, 0);
+                }
+                av.leftLeg.hip.rotation.set(1.22 * stepUp + 0.86 * climbP, 0, -0.18 * climbP);
+                av.leftLeg.knee.rotation.set(-1.62 * stepUp - 1.28 * climbP, 0, 0);
+                av.rightLeg.hip.rotation.set(0.72 * climbP + 0.35 * (1 - climbP), 0, 0.18 * climbP);
+                av.rightLeg.knee.rotation.set(-1.18 * climbP - 0.55 * (1 - climbP), 0, 0);
+              } else {
+                av.leftLeg.hip.rotation.set(0.86, 0, -0.22);
+                av.leftLeg.knee.rotation.set(-1.28, 0, 0);
+                av.rightLeg.hip.rotation.set(0.86, 0, 0.22);
+                av.rightLeg.knee.rotation.set(-1.28, 0, 0);
+              }
             } else {
-              av.rightLeg.hip.rotation.set(baseKnee * 0.88, 0, 0);
-              av.rightLeg.knee.rotation.set(-baseKnee * 1.52, 0, 0);
+              const squatBend = Math.min(1.08, masaiState.squatAmount * 0.92 + masaiState.tateKnee + masaiState.landingSquash * 0.52);
+              const tuckBend = masaiState.apexTuck * 0.92;
+              const baseKnee = this.masai.sulking ? 1.45 : Math.max(squatBend, tuckBend);
+
+              av.leftLeg.hip.rotation.set(baseKnee * 0.88, 0, 0);
+              av.leftLeg.knee.rotation.set(-baseKnee * 1.52, 0, 0);
+
+              if (masaiState.kickPhase > 0.05) {
+                av.rightLeg.hip.rotation.set(masaiState.kickPhase * 1.25, 0, 0);
+                av.rightLeg.knee.rotation.set(-masaiState.kickPhase * 0.25, 0, 0);
+              } else {
+                av.rightLeg.hip.rotation.set(baseKnee * 0.88, 0, 0);
+                av.rightLeg.knee.rotation.set(-baseKnee * 1.52, 0, 0);
+              }
             }
           }
         }
@@ -2137,7 +2170,8 @@ export class LiveStageEngine {
           !usingExactRig &&
           !['surf', 'dive', 'lift_fall'].includes(this.specialPose?.type) &&
           (masaiState.handstandProgress || 0) < 0.05 &&
-          !this.masai.flippedOverFence;
+          !this.masai.flippedOverFence &&
+          !((this.specialPose?.type === 'lift' || this.specialPose?.type === 'cavalry_ride') && specialY > 0.65);
         const liftAboveFloor = Math.max(0, (this.playerAvatar.root.position.y || 0) - (this.area?.elevation || 0));
         updateContactShadow(this.playerAvatar.shadowMesh, liftAboveFloor, showPlayerShadow);
       }

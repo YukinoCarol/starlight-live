@@ -12,6 +12,37 @@ function buildCurvedShirtPatch() {
   return geo;
 }
 
+function mergeNonIndexedGeos(geos) {
+  const list = geos.map((g) => (g.index ? g.toNonIndexed() : g));
+  let total = 0;
+  for (const g of list) total += g.attributes.position.count;
+  const positions = new Float32Array(total * 3);
+  const normals = new Float32Array(total * 3);
+  let offset = 0;
+  for (const g of list) {
+    const pos = g.attributes.position;
+    const nrm = g.attributes.normal;
+    positions.set(pos.array, offset * 3);
+    if (nrm) normals.set(nrm.array, offset * 3);
+    offset += pos.count;
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  return merged;
+}
+
+function buildBentInstancedArmGeometry() {
+  const upperArm = new THREE.CapsuleGeometry(0.036, 0.16, 4, 8)
+    .rotateX(-0.22)
+    .translate(0, 0.11, -0.025);
+  const elbowBall = new THREE.SphereGeometry(0.038, 6, 6).translate(0, 0.21, -0.05);
+  const foreArm = new THREE.CapsuleGeometry(0.032, 0.17, 4, 8)
+    .rotateX(-0.78)
+    .translate(0, 0.30, -0.14);
+  return mergeNonIndexedGeos([upperArm, elbowBall, foreArm]);
+}
+
 export const SHARED_CHAR_GEO = {
   torsoCapsule: new THREE.CapsuleGeometry(0.175, 0.22, 6, 12).scale(1.18, 1.0, 0.72),
   pelvisCapsule: new THREE.CapsuleGeometry(0.145, 0.07, 4, 10).scale(1.15, 0.72, 0.75),
@@ -35,6 +66,7 @@ export const SHARED_CHAR_GEO = {
   hairPony: new THREE.CapsuleGeometry(0.036, 0.13, 4, 8),
   contactShadowPlane: new THREE.PlaneGeometry(0.76, 0.76).rotateX(-Math.PI / 2),
   curvedShirtPatch: buildCurvedShirtPatch(),
+  instBentArm: buildBentInstancedArmGeometry(),
 };
 
 export function createCleanFaceTexture(skinHex = '#f3ceb8') {
