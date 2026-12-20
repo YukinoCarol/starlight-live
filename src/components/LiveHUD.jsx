@@ -109,6 +109,10 @@ export default function LiveHUD({
   onUpdateCrowdPrefs,
   onToggleUnrestricted,
   securityBanner,
+  securityQte,
+  stageDivePhase,
+  onSecurityResist,
+  onTriggerStageDive,
   securityStrikes,
   onTriggerCo2,
   onTriggerMonkeyRaid,
@@ -1094,7 +1098,75 @@ export default function LiveHUD({
               )}
 
               {/* 黑衣大檐帽 SECURITY 规制警告 / 抓捕 / 架出场红蓝警示横幅！ */}
-              {securityBanner && (
+              {securityQte?.active ? (
+                <div className="security-qte-card">
+                  <div className="security-qte-title">🚨 SECURITY GRAB · 挣脱冲上舞台！</div>
+                  <div className="security-qte-sub">
+                    挣脱成功 → 冲上舞台向观众跳水并反向冲浪｜失败 → 沿走道押送退场
+                  </div>
+                  <div className="security-qte-bars">
+                    <div className="security-qte-bar-row">
+                      <span className="security-qte-bar-label">挣脱进度</span>
+                      <span className="security-qte-bar-pct">{Math.round((securityQte.progress || 0) * 100)}%</span>
+                    </div>
+                    <div className="security-qte-track">
+                      <div
+                        className="security-qte-fill-resist"
+                        style={{ width: `${Math.min(100, Math.max(0, (securityQte.progress || 0) * 100))}%` }}
+                      />
+                    </div>
+                    <div className="security-qte-bar-row">
+                      <span className="security-qte-bar-label">剩余时间</span>
+                      <span className="security-qte-bar-pct">{(securityQte.remaining ?? 0).toFixed(1)}s</span>
+                    </div>
+                    <div className="security-qte-track">
+                      <div
+                        className="security-qte-fill-timer"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.max(0, ((securityQte.remaining ?? 0) / (securityQte.duration || 2.2)) * 100)
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="security-qte-btn"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      onSecurityResist?.();
+                    }}
+                  >
+                    ⚡ 连按挣脱 RESIST! (R / Space)
+                  </button>
+                </div>
+              ) : stageDivePhase ? (
+                <div className="stage-dive-banner">
+                  {stageDivePhase === 'stage_climb' && (
+                    <div className="stage-dive-text">🔥 挣脱安保成功！正在翻栏冲上舞台...</div>
+                  )}
+                  {stageDivePhase === 'stage_edge' && (
+                    <>
+                      <div className="stage-dive-title">🦅 已登上舞台前沿面向全场观众海！</div>
+                      <button
+                        type="button"
+                        className="stage-dive-btn"
+                        onClick={() => onTriggerStageDive?.()}
+                      >
+                        🦅 纵身舞台跳水 STAGE DIVE! (Space)
+                      </button>
+                    </>
+                  )}
+                  {stageDivePhase === 'stage_dive' && (
+                    <div className="stage-dive-text">🦅 STAGE DIVE！！纵身飞跃扑入观众席手海！！</div>
+                  )}
+                  {stageDivePhase === 'crowd_surf_back' && (
+                    <div className="stage-dive-text">🌊 反向人群冲浪冲回观众席中！！（左右键可微调航向）</div>
+                  )}
+                </div>
+              ) : securityBanner && (
                 <div className="security-alert-banner">
                   <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 2, color: securityBanner.phase === 'warn' ? '#fde047' : '#fca5a5' }}>
                     {securityBanner.phase === 'warn'
@@ -1107,7 +1179,7 @@ export default function LiveHUD({
                       : securityBanner.phase === 'chase'
                       ? `⚠ 违规行为：${securityBanner.reason}！黑衣安保正在全速抓捕！`
                       : securityBanner.phase === 'grab'
-                      ? `🛡 已被黑衣大檐帽安保架住双臂！正在规制拖离内场...`
+                      ? `🛡 挣脱失败！两名黑衣安保正沿走道将你架离出场...`
                       : `🚫 规制出场！（扣 600 分 · 已由黑衣安保架回后区罚站）`}
                   </div>
                 </div>

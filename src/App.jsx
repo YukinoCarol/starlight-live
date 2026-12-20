@@ -105,6 +105,12 @@ export default function App() {
   const crowdPrefsRef = useRef(crowdPrefs);
   crowdPrefsRef.current = crowdPrefs;
   const [securityBanner, setSecurityBanner] = useState(null); // null | { phase, reason }
+  const [securityQte, setSecurityQte] = useState(null);
+  const [stageDivePhase, setStageDivePhase] = useState(null);
+  const securityQteRef = useRef(null);
+  securityQteRef.current = securityQte;
+  const stageDivePhaseRef = useRef(null);
+  stageDivePhaseRef.current = stageDivePhase;
   const [securityStrikes, setSecurityStrikes] = useState(0);
   const securityStrikesRef = useRef(0);
   securityStrikesRef.current = securityStrikes;
@@ -660,21 +666,72 @@ export default function App() {
         setSecurityBanner({ phase: 'chase', reason: ev.reason });
         showToast(`🚨 规制场违规（${ev.reason}）！黑衣大檐帽安保冲过来抓你了！！`);
         pushCrowdShout('ピーッ！！黑衣安保冲过来了！！快跑！！🛡');
+      } else if (ev.type === 'struggle_start') {
+        audioEngine.playSfx('shove');
+        setActiveFloorEvent(null);
+        setSustainedMotion(null);
+        setSecurityBanner({ phase: 'struggle', reason: ev.reason });
+        setSecurityQte({
+          active: true,
+          progress: ev.progress || 0.14,
+          remaining: ev.duration || 2.2,
+          duration: ev.duration || 2.2,
+          reason: ev.reason,
+        });
+        showToast('🚨 被黑衣安保抓住了！2 秒内狂按 R / Space 或连点挣脱冲上舞台！！');
+        pushCrowdShout('うわあああ安保に捕まった！！振り切れ！！R連打！！🚨');
+      } else if (ev.type === 'escaped') {
+        audioEngine.playSfx('handstand');
+        audioEngine.playSfx('wod_horn');
+        setSecurityQte(null);
+        setSecurityBanner(null);
+        setStageDivePhase('stage_climb');
+        setHudState((prev) => ({
+          ...prev,
+          score: prev.score + 500,
+          judge: { grade: '⚡ 挣脱安保 +500', color: '#facc15', ts: Date.now() },
+        }));
+        showToast('🔥 挣脱安保成功！正在翻栏冲上舞台！！');
+        pushCrowdShout('安保を振り切ったあああ！！ステージ突入！！🔥');
+      } else if (ev.type === 'stage_edge') {
+        setStageDivePhase('stage_edge');
+        showToast('🦅 已冲上舞台前沿！按 Space / 点击「舞台跳水」纵身跃向观众席！！');
+        pushCrowdShout('ステージ最前だあああ！！客席にダイブしろおおお！！🦅');
+      } else if (ev.type === 'stage_dive_launch') {
+        audioEngine.playSfx('jump');
+        audioEngine.playSfx('pit_roar');
+        setStageDivePhase('stage_dive');
+        pushCrowdShout('ステージダイブ来たあああ！！全員手で受け止めろ！！🌊');
+      } else if (ev.type === 'stage_dive_complete') {
+        audioEngine.playSfx('highfive');
+        setStageDivePhase(null);
+        setHudState((prev) => ({
+          ...prev,
+          score: prev.score + 1200,
+          combo: prev.combo + 5,
+          maxCombo: Math.max(prev.maxCombo, prev.combo + 5),
+          judge: { grade: '🦅 STAGE DIVE +1200', color: '#38bdf8', ts: Date.now() },
+        }));
+        showToast('🌊 完美舞台跳水＋反向冲浪制霸全场！+1200 分！！');
+        pushCrowdShout('ダイブからの逆サーフ最高すぎる！！伝説回！！👑');
       } else if (ev.type === 'grab') {
         audioEngine.playSfx('shove');
         setActiveFloorEvent(null);
         setSustainedMotion(null);
+        setSecurityQte(null);
         setSecurityBanner({ phase: 'grab', reason: ev.reason });
         // 切至三人称让你清清楚楚看到两名黑衣大檐帽安保架着你往外拖！
         const tpIdx = CAMERA_MODES.findIndex((m) => m.id === 'tp');
         if (tpIdx >= 0) setCamModeIdx(tpIdx);
-        showToast(`🛡 已被两名黑衣安保死死架住双臂！正在规制架离内场...`);
+        showToast(`🛡 挣脱失败！两名黑衣安保正沿走道将你架离出场...`);
         pushCrowdShout('うわあああ被黑衣保安架住了！！草！！🛡');
       } else if (ev.type === 'overwhelmed') {
         showToast(`😈 场上安保都在忙着抓捕违规冲浪/起飞的「宴 / 空」厄介，根本管不过来！你趁乱逃过一劫！`);
         pushCrowdShout('草！！安保忙疯了根本管不过来！！全员继续起飞！！🌊');
       } else if (ev.type === 'ejected') {
         audioEngine.playSfx('whistle_eject');
+        setSecurityQte(null);
+        setStageDivePhase(null);
         setSecurityBanner({ phase: 'ejected', reason: ev.reason });
         setHudState((prev) => ({
           ...prev,
@@ -1492,6 +1549,32 @@ export default function App() {
     }
   }, [penlightOn, dualPenlight, showToast]);
 
+  const handleSecurityResist = useCallback(() => {
+    const ok = engineRef.current?.pushSecurityResist();
+    if (ok) audioEngine.playSfx('shove');
+  }, []);
+  const handleTriggerStageDive = useCallback(() => {
+    engineRef.current?.triggerStageDiveNow();
+  }, []);
+
+  // 挣脱 QTE / 舞台跳水阶段轻量实时同步（仅触发期间 50ms 轮询，结束自动停止）
+  useEffect(() => {
+    if (!securityQte?.active && !stageDivePhase) return;
+    const id = window.setInterval(() => {
+      const qte = engineRef.current?.getSecurityQteState();
+      if (qte?.active) {
+        setSecurityQte((prev) =>
+          prev && prev.active && prev.progress === qte.progress && prev.remaining === qte.remaining
+            ? prev
+            : { active: true, progress: qte.progress, remaining: qte.remaining, duration: qte.duration, reason: qte.reason }
+        );
+      }
+      const phase = engineRef.current?.getStageDivePhase() || null;
+      setStageDivePhase((prev) => (prev === phase ? prev : phase));
+    }, 50);
+    return () => window.clearInterval(id);
+  }, [securityQte?.active, stageDivePhase]);
+
   // 键盘操作支持（WASD 纯走路无冲突 + Shift 初動 + Space マサイ + T 键按住持续 UO 转圈 + N 切空手/棒）
   useEffect(() => {
     const syncKeysToMove = () => {
@@ -1505,6 +1588,17 @@ export default function App() {
       if (phaseRef.current !== 'live') return;
       if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
       if (e.repeat) return;
+
+      if (securityQteRef.current?.active && (e.code === 'KeyR' || e.code === 'Space')) {
+        e.preventDefault();
+        handleSecurityResist();
+        return;
+      }
+      if (stageDivePhaseRef.current === 'stage_edge' && e.code === 'Space') {
+        e.preventDefault();
+        handleTriggerStageDive();
+        return;
+      }
 
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) {
         keysDownRef.current.add(e.code);
@@ -1601,7 +1695,7 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [handleAction, handleMasaiCommand, handleCycleOshi, handleUoSpin, handleCycleHandMode, handleAddCirclePeople]);
+  }, [handleAction, handleMasaiCommand, handleCycleOshi, handleUoSpin, handleCycleHandMode, handleAddCirclePeople, handleSecurityResist, handleTriggerStageDive]);
 
   // 退出手机直拍时恢复焦距
   useEffect(() => {
@@ -2150,6 +2244,10 @@ export default function App() {
           onUpdateCrowdPrefs={(patch) => setCrowdPrefs((prev) => ({ ...prev, ...patch }))}
           onToggleUnrestricted={(val) => setConfig((prev) => ({ ...prev, unrestricted: val }))}
           securityBanner={securityBanner}
+          securityQte={securityQte}
+          stageDivePhase={stageDivePhase}
+          onSecurityResist={handleSecurityResist}
+          onTriggerStageDive={handleTriggerStageDive}
           securityStrikes={securityStrikes}
           onTriggerCo2={() => {
             engineRef.current?.triggerCo2Jets();

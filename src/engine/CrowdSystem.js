@@ -463,7 +463,8 @@ export class CrowdSystem {
     this.frontManagers = [];
 
     // 1) 黑衣安保规制抓捕出场状态机
-    this.securityArrest = null; // { phase: 'chase'|'escort', timer, reason, guards: [], escortStartX, escortStartZ }
+    this.securityArrest = null; // { phase: 'chase'|'struggle'|'escort', timer, reason, guards: [], escortStartX, escortStartZ }
+    this.securityImmunityTimer = 0;
     // 2) 玩家摸最前杆触发前管/壁子打架开肘冷却
     this.playerRailBrawlCooldown = 0;
     this.playerKabekoBlockCooldown = 0;
@@ -1031,6 +1032,7 @@ export class CrowdSystem {
 
   // 触发黑衣制服安保规制抓捕玩家（仅抽调当前空闲安保！若全部安保都被违规冲浪/起飞 NPC 拖住，则管不过来让玩家趁乱逃脱！）
   triggerSecurityArrest(reason, playerPos) {
+    if (this.securityImmunityTimer > 0) return false;
     if (!this.venue || this.securityLevel <= 0) return false;
     if (this.securityArrest) return true;
     const activeSec = [0, 2, 4, 6][this.securityLevel] ?? 4;
@@ -1054,6 +1056,17 @@ export class CrowdSystem {
       escortZ: playerPos.z,
     };
     this.onSecurityEvent?.({ type: 'chase', reason });
+    return true;
+  }
+
+  // 玩家连按挣脱键发力：推进 2.2 秒挣扎 QTE 并震开安保
+  pushSecurityResist() {
+    if (!this.securityArrest || this.securityArrest.phase !== 'struggle') return false;
+    this.securityArrest.qteProgress = Math.min(1.05, (this.securityArrest.qteProgress || 0) + 0.21);
+    if (this.securityArrest.qteProgress >= 1.0) {
+      this.securityArrest.escapedReady = true;
+    }
+    this.securityArrest.resistJolt = 0.16;
     return true;
   }
 
@@ -1472,6 +1485,7 @@ export class CrowdSystem {
     if (this.supporterElbowTimer > 0) this.supporterElbowTimer = Math.max(0, this.supporterElbowTimer - dt);
     if (this.wodPlayerClashCd > 0) this.wodPlayerClashCd = Math.max(0, this.wodPlayerClashCd - dt);
     if (this.npcLiftFallCd > 0) this.npcLiftFallCd = Math.max(0, this.npcLiftFallCd - dt);
+    if (this.securityImmunityTimer > 0) this.securityImmunityTimer = Math.max(0, this.securityImmunityTimer - dt);
     if (this.massLiftTimer > 0) {
       this.massLiftTimer = Math.max(0, this.massLiftTimer - dt);
       this.massLiftElapsed += dt;
@@ -1514,7 +1528,12 @@ export class CrowdSystem {
     }
 
     // ==================== 0.1 黑衣制服大檐帽 SECURITY 抓捕与规制出场逻辑！ ====================
-    let securityOut = { isEscorting: false, escortPos: null };
+    let securityOut = {
+      isEscorting: false,
+      isStruggling: false,
+      escortPos: null,
+      qte: null,
+    };
     if (this.securityArrest) {
       const arr = this.securityArrest;
       arr.timer += dt;
@@ -1547,20 +1566,122 @@ export class CrowdSystem {
           g.rightLeg.knee.rotation.set(-Math.max(0, -runS) * 0.9, 0, 0);
         });
         if (minDist < 0.78 || arr.timer >= 1.15) {
+          arr.phase = 'struggle';
+          arr.timer = 0;
+          arr.qteDuration = 2.2;
+          arr.qteProgress = 0.14;
+          arr.resistJolt = 0;
+          arr.grabX = playerPos.x;
+          arr.grabZ = playerPos.z;
+          this.onSecurityEvent?.({
+            type: 'struggle_start',
+            reason: arr.reason,
+            duration: arr.qteDuration,
+            progress: arr.qteProgress,
+          });
+        }
+      } else if (arr.phase === 'struggle') {
+        if (!arr.escapedReady && arr.qteProgress < 1.0) {
+          arr.qteProgress = Math.max(0.04, arr.qteProgress - dt * 0.08);
+        }
+        if (arr.resistJolt > 0) arr.resistJolt = Math.max(0, arr.resistJolt - dt);
+        const remaining = Math.max(0, arr.qteDuration - arr.timer);
+        const jolt = arr.resistJolt > 0 ? Math.sin((arr.resistJolt / 0.16) * Math.PI) * 0.18 : 0;
+        const shakeX = Math.sin(elapsed * 26) * (0.04 + arr.qteProgress * 0.07);
+        securityOut = {
+          isEscorting: false,
+          isStruggling: true,
+          escortPos: { x: arr.grabX + shakeX, z: arr.grabZ },
+          qte: {
+            active: true,
+            progress: arr.qteProgress,
+            remaining,
+            duration: arr.qteDuration,
+            reason: arr.reason,
+          },
+        };
+
+        // 两名黑衣安保一左一右死死锁住玩家双臂，连按挣脱时被顶得明显晃动
+        arr.guards.forEach((g, gi) => {
+          const sideSign = gi === 0 ? -1 : 1;
+          g.curX = arr.grabX + sideSign * (0.48 + jolt);
+          g.curZ = arr.grabZ + 0.08;
+          const strain = Math.sin(elapsed * 26 + gi) * (0.04 + arr.qteProgress * 0.05);
+          g.root.position.set(g.curX, Math.abs(strain) * 0.5, g.curZ);
+          g.root.rotation.y = sideSign > 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
+          g.torsoPivot.rotation.set(-0.16, sideSign * 0.28, sideSign * -0.06);
+          g.leftArm.shoulder.rotation.set(1.35 + jolt * 0.8, 0, -0.28);
+          g.leftArm.elbow.rotation.set(1.55, 0, 0);
+          g.rightArm.shoulder.rotation.set(1.35 + jolt * 0.8, 0, 0.28);
+          g.rightArm.elbow.rotation.set(1.55, 0, 0);
+          g.leftLeg.hip.rotation.set(0.42, 0, -0.18);
+          g.leftLeg.knee.rotation.set(-0.72, 0, 0);
+          g.rightLeg.hip.rotation.set(0.42, 0, 0.18);
+          g.rightLeg.knee.rotation.set(-0.72, 0, 0);
+        });
+
+        if (arr.escapedReady || arr.qteProgress >= 1.0) {
+          // 分支 B：挣脱成功！两名安保被猛力推翻踉跄，玩家获得 11.5 秒免疫冲刺舞台大跳水
+          arr.guards.forEach((g, gi) => {
+            const s = gi === 0 ? -1 : 1;
+            g.stumbleTimer = 1.45;
+            g.hitStunTimer = 0.78;
+            g.stumbleDir = s;
+            g.velX = s * 5.2;
+            g.velZ = 2.6;
+          });
+          this.securityImmunityTimer = 11.5;
+          const escapeReason = arr.reason;
+          const escPos = { x: arr.grabX, z: arr.grabZ };
+          this.securityArrest = null;
+          securityOut = { isEscorting: false, isStruggling: false, escortPos: null, qte: null };
+          this.onSecurityEvent?.({ type: 'escaped', reason: escapeReason, pos: escPos });
+        } else if (arr.timer >= arr.qteDuration) {
+          // 分支 A：挣脱超时失败，切入走道押送
           arr.phase = 'escort';
           arr.timer = 0;
-          arr.escortStartX = playerPos.x;
-          arr.escortStartZ = playerPos.z;
+          arr.escortStartX = arr.grabX;
+          arr.escortStartZ = arr.grabZ;
+          const aisleSign = arr.grabX >= 0 ? 1 : -1;
+          arr.escortAisleX = aisleSign * (this.venue.floorWidth * 0.425);
+          arr.escortLastX = arr.escortStartX;
+          arr.escortLastZ = arr.escortStartZ;
+          arr.escortYaw = Math.PI;
           this.onSecurityEvent?.({ type: 'grab', reason: arr.reason });
         }
       } else if (arr.phase === 'escort') {
-        const escortDur = 2.45;
+        const escortDur = 2.75;
         const p = Math.min(1, arr.timer / escortDur);
         const targetExitZ = zMax - 0.65;
-        const targetExitX = Math.max(-2.2, Math.min(2.2, arr.escortStartX * 0.4));
-        const curPX = arr.escortStartX + (targetExitX - arr.escortStartX) * p;
-        const curPZ = arr.escortStartZ + (targetExitZ - arr.escortStartZ) * p;
-        securityOut = { isEscorting: true, escortPos: { x: curPX, z: curPZ } };
+        const aisleZ = Math.max(zMin + 0.35, arr.escortStartZ - 0.8);
+        let curPX;
+        let curPZ;
+        if (p < 0.35) {
+          // 前 35%：先横拖入最近一侧走道并略退 0.8m
+          const t1 = p / 0.35;
+          const e1 = t1 * t1 * (3 - 2 * t1);
+          curPX = arr.escortStartX + (arr.escortAisleX - arr.escortStartX) * e1;
+          curPZ = arr.escortStartZ + (aisleZ - arr.escortStartZ) * e1;
+        } else {
+          // 后 65%：沿走道大步架向后区出口
+          const t2 = (p - 0.35) / 0.65;
+          curPX = arr.escortAisleX;
+          curPZ = aisleZ + (targetExitZ - aisleZ) * t2;
+        }
+        const moveX = curPX - (arr.escortLastX ?? curPX);
+        const moveZ = curPZ - (arr.escortLastZ ?? curPZ);
+        if (Math.abs(moveX) + Math.abs(moveZ) > 0.0005) {
+          arr.escortYaw = Math.atan2(moveX, moveZ) + Math.PI;
+        }
+        const escortYaw = arr.escortYaw ?? Math.PI;
+        arr.escortLastX = curPX;
+        arr.escortLastZ = curPZ;
+        securityOut = {
+          isEscorting: true,
+          isStruggling: false,
+          escortPos: { x: curPX, z: curPZ },
+          qte: null,
+        };
 
         arr.guards.forEach((g, gi) => {
           const sideSign = gi === 0 ? -1 : 1;
@@ -1568,7 +1689,7 @@ export class CrowdSystem {
           g.curZ = curPZ + 0.08;
           const march = Math.sin(elapsed * 14 + gi * Math.PI);
           g.root.position.set(g.curX, Math.abs(march) * 0.08, g.curZ);
-          g.root.rotation.y = Math.PI; // 架着玩家面向后区出口大步押送！
+          g.root.rotation.y = escortYaw;
           g.torsoPivot.rotation.set(-0.14, 0, 0);
           // 内侧手臂死死扣住玩家胳膊！
           g.leftArm.shoulder.rotation.set(sideSign > 0 ? 1.25 : 0.7, 0, sideSign > 0 ? -0.45 : -0.1);
@@ -2440,7 +2561,10 @@ export class CrowdSystem {
 
     // 收集本帧活跃冲浪者（玩家冲浪/跳水 + NPC 起扑/冲浪）供周围观众动态抬头伸手接托
     const activeSurfers = [];
-    if (playerSpecialPose && (playerSpecialPose.type === 'surf' || playerSpecialPose.type === 'dive')) {
+    if (
+      playerSpecialPose &&
+      ['surf', 'dive', 'stage_dive', 'crowd_surf_back'].includes(playerSpecialPose.type)
+    ) {
       activeSurfers.push({ x: playerPos.x, z: playerPos.z });
     }
     for (const s of this.npcSurfers) {
@@ -2450,7 +2574,12 @@ export class CrowdSystem {
     }
 
     // ==================== 3. 玩家托举 / 骑马战 / 横躺冲浪底座队友 ====================
-    const isSurfing = playerSpecialPose && (playerSpecialPose.type === 'surf' || playerSpecialPose.type === 'dive');
+    const isSurfing = playerSpecialPose && (
+      playerSpecialPose.type === 'surf' ||
+      playerSpecialPose.type === 'dive' ||
+      playerSpecialPose.type === 'crowd_surf_back' ||
+      (playerSpecialPose.type === 'stage_dive' && (playerSpecialPose.stageDiveProgress || 0) > 0.52)
+    );
     const isLifting = playerSpecialPose && (playerSpecialPose.type === 'lift' || playerSpecialPose.type === 'cavalry_ride');
     const isPlayerCavalry = playerSpecialPose && playerSpecialPose.type === 'cavalry_ride';
     const isPlayerStandLift = playerSpecialPose && playerSpecialPose.type === 'lift';
@@ -3908,6 +4037,30 @@ export class CrowdSystem {
         }
       }
 
+      // 玩家站上舞台边缘准备跳水时，前中排观众兴奋抬头高举双臂迎候
+      if (
+        playerSpecialPose &&
+        (playerSpecialPose.type === 'stage_climb' || playerSpecialPose.type === 'stage_edge') &&
+        z < zMin + 4.8 &&
+        !['security', 'kabeko', 'staff', 'manager', 'frontRail'].includes(fan.role) &&
+        !fan.caughtByGuard &&
+        !(fan.brawlTimer > 0) &&
+        (fan.curLiftH || 0) <= 0.25 &&
+        !fan.liftPhase &&
+        (fan.fallTimer || 0) <= 0
+      ) {
+        usingExactRig = false;
+        poseSolvedByIK = false;
+        rotY = Math.atan2(playerPos.x - x, playerPos.z - z) + Math.PI;
+        torsoPitch = -0.12;
+        const cheerWave = Math.sin(elapsed * 12 + fan.phase);
+        y += Math.abs(Math.sin(elapsed * 9 + fan.phase)) * 0.06;
+        fan.leftArm.shoulder.rotation.set(2.65 + cheerWave * 0.22, 0, -0.24);
+        fan.leftArm.elbow.rotation.set(0.35, 0, 0);
+        fan.rightArm.shoulder.rotation.set(2.65 - cheerWave * 0.22, 0, 0.24);
+        fan.rightArm.elbow.rotation.set(0.35, 0, 0);
+      }
+
       if (fan.exactRig) {
         fan.bodyGroup.visible = !usingExactRig;
         fan.exactRig.group.visible = usingExactRig;
@@ -4484,6 +4637,7 @@ export class CrowdSystem {
     this.monkeyList = [];
     this.frontManagers = [];
     this.securityArrest = null;
+    this.securityImmunityTimer = 0;
     this.monkeyRaid = null;
     this.pitRingMesh = null;
     this.instMeta = [];

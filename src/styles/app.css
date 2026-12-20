@@ -1282,6 +1282,197 @@ textarea {
   100% { border-color: #38bdf8; box-shadow: 0 0 28px rgba(56, 189, 248, 0.65); }
 }
 
+/* 2 秒挣脱 SECURITY QTE 高张力卡片 */
+.security-qte-card {
+  position: fixed;
+  bottom: 200px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 44;
+  width: min(480px, calc(100vw - 24px));
+  padding: 14px 18px 16px;
+  border-radius: 18px;
+  text-align: center;
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.96), rgba(15, 23, 42, 0.97), rgba(120, 53, 15, 0.94));
+  border: 2px solid #facc15;
+  box-shadow: 0 0 34px rgba(239, 68, 68, 0.65), 0 0 22px rgba(250, 204, 21, 0.45), 0 10px 30px rgba(0, 0, 0, 0.72);
+  pointer-events: auto;
+  animation: qteCardIn 0.28s cubic-bezier(0.22, 1, 0.36, 1), qteCardPulse 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes qteCardIn {
+  0% { transform: translate(-50%, 18px) scale(0.86); opacity: 0; }
+  100% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+}
+
+@keyframes qteCardPulse {
+  0% { border-color: #ef4444; box-shadow: 0 0 28px rgba(239, 68, 68, 0.65), 0 0 18px rgba(250, 204, 21, 0.35), 0 10px 30px rgba(0, 0, 0, 0.72); }
+  100% { border-color: #facc15; box-shadow: 0 0 38px rgba(250, 204, 21, 0.7), 0 0 26px rgba(239, 68, 68, 0.55), 0 10px 30px rgba(0, 0, 0, 0.72); }
+}
+
+.security-qte-title {
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #fef08a;
+  text-shadow: 0 0 12px rgba(250, 204, 21, 0.65);
+}
+
+.security-qte-sub {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fecaca;
+  line-height: 1.4;
+}
+
+.security-qte-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 10px;
+}
+
+.security-qte-bar-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+
+.security-qte-bar-label {
+  letter-spacing: 1px;
+}
+
+.security-qte-bar-pct {
+  color: #fde047;
+  font-variant-numeric: tabular-nums;
+}
+
+.security-qte-track {
+  height: 12px;
+  width: 100%;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.security-qte-fill-resist {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #22d3ee, #38bdf8, #facc15);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.75);
+  transition: width 60ms linear;
+}
+
+.security-qte-fill-timer {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ef4444, #f97316, #fbbf24);
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.75);
+  transition: width 60ms linear;
+}
+
+.security-qte-btn {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: 2px solid #fff7ed;
+  background: linear-gradient(135deg, #ef4444, #f97316 55%, #facc15);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 0 6px 22px rgba(249, 115, 22, 0.6), 0 0 18px rgba(239, 68, 68, 0.55);
+  transition: transform 70ms ease, box-shadow 70ms ease, filter 70ms ease;
+  animation: qteBtnThrob 0.42s ease-in-out infinite alternate;
+}
+
+@keyframes qteBtnThrob {
+  0% { transform: scale(1); filter: brightness(1); }
+  100% { transform: scale(1.035); filter: brightness(1.14); }
+}
+
+.security-qte-btn:active,
+.security-qte-btn:active:focus {
+  transform: scale(0.93);
+  filter: brightness(1.25);
+  box-shadow: 0 2px 10px rgba(249, 115, 22, 0.8), 0 0 26px rgba(250, 204, 21, 0.85);
+  animation: none;
+}
+
+/* 舞台入侵 / 舞台跳水阶段悬浮横幅 */
+.stage-dive-banner {
+  position: fixed;
+  bottom: 200px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 44;
+  width: min(480px, calc(100vw - 24px));
+  padding: 14px 18px;
+  border-radius: 18px;
+  text-align: center;
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.94), rgba(88, 28, 135, 0.95), rgba(190, 24, 93, 0.93));
+  border: 2px solid #38bdf8;
+  box-shadow: 0 0 34px rgba(56, 189, 248, 0.6), 0 0 22px rgba(244, 114, 182, 0.45), 0 10px 30px rgba(0, 0, 0, 0.72);
+  pointer-events: auto;
+  animation: stageDivePulse 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes stageDivePulse {
+  0% { border-color: #38bdf8; box-shadow: 0 0 26px rgba(56, 189, 248, 0.55), 0 0 16px rgba(244, 114, 182, 0.35), 0 10px 30px rgba(0, 0, 0, 0.72); }
+  100% { border-color: #f472b6; box-shadow: 0 0 38px rgba(244, 114, 182, 0.7), 0 0 24px rgba(56, 189, 248, 0.6), 0 10px 30px rgba(0, 0, 0, 0.72); }
+}
+
+.stage-dive-title,
+.stage-dive-text {
+  font-size: 16px;
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: 0.4px;
+  text-shadow: 0 0 12px rgba(56, 189, 248, 0.7);
+}
+
+.stage-dive-btn {
+  display: block;
+  width: 100%;
+  margin-top: 11px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 2px solid #ffffff;
+  background: linear-gradient(135deg, #06b6d4, #3b82f6 48%, #ec4899);
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 0 6px 24px rgba(56, 189, 248, 0.65), 0 0 20px rgba(236, 72, 153, 0.55);
+  transition: transform 70ms ease, box-shadow 70ms ease, filter 70ms ease;
+  animation: qteBtnThrob 0.46s ease-in-out infinite alternate;
+}
+
+.stage-dive-btn:active,
+.stage-dive-btn:active:focus {
+  transform: scale(0.93);
+  filter: brightness(1.25);
+  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.85), 0 0 26px rgba(236, 72, 153, 0.85);
+  animation: none;
+}
+
 /* 浮动提示 Toast */
 .toast-banner {
   position: fixed;
@@ -1811,6 +2002,35 @@ textarea {
     border-width: 6px;
     padding: max(10px, env(safe-area-inset-top)) 10px max(14px, env(safe-area-inset-bottom));
   }
+
+  /* 手机竖屏：挣脱 QTE / 舞台跳水横幅悬浮在底部操控区上方，避免遮挡摇杆与打Call按钮 */
+  .security-qte-card,
+  .stage-dive-banner {
+    bottom: calc(272px + env(safe-area-inset-bottom));
+    width: calc(100vw - 20px);
+    padding: 10px 12px 12px;
+    border-radius: 16px;
+  }
+  .security-qte-title {
+    font-size: 14.5px;
+  }
+  .security-qte-sub {
+    font-size: 10px;
+  }
+  .security-qte-btn {
+    margin-top: 9px;
+    padding: 12px 10px;
+    font-size: 15px;
+  }
+  .stage-dive-title,
+  .stage-dive-text {
+    font-size: 14.5px;
+  }
+  .stage-dive-btn {
+    margin-top: 9px;
+    padding: 12px 10px;
+    font-size: 15px;
+  }
 }
 
 /* 横屏手机紧凑适配（如 iPhone / Android 横屏游玩） */
@@ -1869,5 +2089,27 @@ textarea {
   .masai-jump-pad {
     padding: 7px 6px 10px;
     font-size: 13px;
+  }
+
+  /* 横屏手机：横幅贴在屏幕中下部上方，不压住左右操控区 */
+  .security-qte-card,
+  .stage-dive-banner {
+    bottom: 96px;
+    width: min(420px, 62vw);
+    padding: 8px 12px 10px;
+  }
+  .security-qte-title,
+  .stage-dive-title,
+  .stage-dive-text {
+    font-size: 13.5px;
+  }
+  .security-qte-sub {
+    display: none;
+  }
+  .security-qte-btn,
+  .stage-dive-btn {
+    margin-top: 7px;
+    padding: 9px 10px;
+    font-size: 14px;
   }
 }

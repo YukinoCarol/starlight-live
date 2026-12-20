@@ -264,6 +264,8 @@ export class LiveStageEngine {
     this.impactShakeAmp = 0;
     this.lastHcImpactMs = 0;
     this.isSecurityEscorting = false;
+    this.isSecurityStruggling = false;
+    this.securityQteState = null;
     this.onHardcoreImpact = null;
     this.onSecurityEvent = null;
     this.onSecurityNpcEject = null;
@@ -343,11 +345,15 @@ export class LiveStageEngine {
       this.onSecurityNpcEject?.(info);
     };
     this.crowdSystem.onSecurityEvent = (ev) => {
-      if (ev.type === 'grab') {
+      if (ev.type === 'grab' || ev.type === 'struggle_start') {
         this.specialPose = { type: null, timer: 0 };
         this.masai.cancelJumpPress();
         this.sustainedMotion = null;
-        this.triggerImpactShake(0.16, 0.35);
+        this.triggerImpactShake(0.18, 0.35);
+      } else if (ev.type === 'escaped') {
+        this.spawnShockwave({ x: this.playerPos.x, y: this.area.elevation + 1.0, z: this.playerPos.z }, '#facc15', 3.4);
+        this.triggerImpactShake(0.22, 0.35);
+        this.startStageInvasionSequence();
       }
       this.onSecurityEvent?.(ev);
     };
@@ -717,6 +723,59 @@ export class LiveStageEngine {
 
   triggerSecurityArrest(reason) {
     return this.crowdSystem.triggerSecurityArrest(reason, this.playerPos);
+  }
+
+  pushSecurityResist() {
+    const ok = this.crowdSystem.pushSecurityResist();
+    if (ok) this.triggerImpactShake(0.08, 0.14);
+    return ok;
+  }
+
+  getSecurityQteState() {
+    return this.securityQteState;
+  }
+
+  getStageDivePhase() {
+    return ['stage_climb', 'stage_edge', 'stage_dive', 'crowd_surf_back'].includes(this.specialPose?.type)
+      ? this.specialPose.type
+      : null;
+  }
+
+  startStageInvasionSequence() {
+    const stageHalfW = Math.max(2.2, (this.venue?.stageWidth || 10) * 0.32);
+    this.specialPose = {
+      type: 'stage_climb',
+      timer: 0.95,
+      total: 0.95,
+      startX: this.playerPos.x,
+      startZ: this.playerPos.z,
+      targetX: Math.max(-stageHalfW, Math.min(stageHalfW, this.playerPos.x * 0.55)),
+      targetZ: 1.55,
+      startY: 0,
+    };
+    this.sustainedMotion = null;
+    this.masai.cancelJumpPress();
+  }
+
+  triggerStageDiveNow() {
+    if (this.specialPose?.type !== 'stage_edge') return false;
+    const floorArea = this.venue?.areas?.[0];
+    const zMin = floorArea ? floorArea.zRange[0] : 3.2;
+    this.specialPose = {
+      type: 'stage_dive',
+      timer: 0.95,
+      total: 0.95,
+      startX: this.playerPos.x,
+      startZ: this.playerPos.z,
+      targetZ: zMin + 2.65,
+      startY: this.venue?.stageHeight || 1.15,
+      stageDiveProgress: 0,
+    };
+    this.playerYaw = Math.PI;
+    this.spawnShockwave({ x: this.playerPos.x, y: (this.venue?.stageHeight || 1.15) + 0.15, z: this.playerPos.z }, '#38bdf8', 2.8);
+    this.triggerImpactShake(0.14, 0.24);
+    this.onSecurityEvent?.({ type: 'stage_dive_launch' });
+    return true;
   }
 
   triggerMonkeyRaid() {
@@ -1999,7 +2058,12 @@ export class LiveStageEngine {
     }
 
     const speed = this.elbowBurstTimer > 0 ? 6.4 : 5.2;
-    const isMoving = !this.isSecurityEscorting && (Math.abs(this.moveInput.x) > 0.01 || Math.abs(this.moveInput.y) > 0.01);
+    const isStageSequence = ['stage_climb', 'stage_edge', 'stage_dive', 'crowd_surf_back'].includes(this.specialPose?.type);
+    const isMoving =
+      !this.isSecurityStruggling &&
+      !this.isSecurityEscorting &&
+      !isStageSequence &&
+      (Math.abs(this.moveInput.x) > 0.01 || Math.abs(this.moveInput.y) > 0.01);
     if (isMoving) {
       const forward = new THREE.Vector3(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
       const right = new THREE.Vector3(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
@@ -2008,14 +2072,18 @@ export class LiveStageEngine {
 
       const halfW = this.venue.floorWidth * 0.44;
       this.playerPos.x = Math.max(-halfW, Math.min(halfW, this.playerPos.x));
-      this.playerPos.z = Math.max(this.area.zRange[0], Math.min(this.area.zRange[1], this.playerPos.z));
+      if (!isStageSequence) {
+        this.playerPos.z = Math.max(this.area.zRange[0], Math.min(this.area.zRange[1], this.playerPos.z));
+      }
 
       if (!this.isAtFrontRail()) this.grippingRail = false;
     }
 
     // 地面行走 & 起飞(lift)底座均受壁子/前管实体碰撞拦截！被拦住时按 B 指挥底座开肘劈开，硬顶不肘则被壁子肘翻被迫高空坠落！
     const isPlayerLifting = this.specialPose?.type === 'lift';
-    const skipFloorCol = ['cavalry_ride', 'surf', 'dive', 'lift_fall'].includes(this.specialPose?.type);
+    const skipFloorCol = ['cavalry_ride', 'surf', 'dive', 'lift_fall', 'stage_climb', 'stage_edge', 'stage_dive', 'crowd_surf_back'].includes(
+      this.specialPose?.type
+    );
     if (this.mode === 'live' && this.area.isFloor && !skipFloorCol) {
       const colRes = this.crowdSystem.resolvePlayerCollision(
         this.playerPos,
@@ -2170,6 +2238,85 @@ export class LiveStageEngine {
           const halfW = Math.max(2.5, this.venue.floorWidth * 0.4);
           this.playerPos.x = Math.max(-halfW, Math.min(halfW, this.playerPos.x + Math.sin((elapsedPose - 0.85) * 1.9) * dt * 1.15));
           this.playerPos.z = Math.max(this.area.zRange[0] + 0.65, this.playerPos.z - dt * 1.35);
+        }
+      } else if (this.specialPose.type === 'stage_climb') {
+        const sp = this.specialPose;
+        const p = Math.min(1, elapsedPose / 0.95);
+        const ease = p * p * (3 - 2 * p);
+        this.playerPos.x = sp.startX + (sp.targetX - sp.startX) * ease;
+        this.playerPos.z = sp.startZ + (sp.targetZ - sp.startZ) * ease;
+        const stageH = this.venue?.stageHeight || 1.15;
+        specialY = stageH * ease + Math.sin(p * Math.PI) * 1.15;
+        if (p > 0.65) this.playerYaw = Math.PI * ((p - 0.65) / 0.35);
+        if (sp.timer <= dt) {
+          this.specialPose = {
+            type: 'stage_edge',
+            timer: 2.0,
+            total: 2.0,
+            startY: stageH,
+          };
+          this.playerYaw = Math.PI;
+          this.onSecurityEvent?.({ type: 'stage_edge', duration: 2.0 });
+        }
+      } else if (this.specialPose.type === 'stage_edge') {
+        const sp = this.specialPose;
+        const stageH = this.venue?.stageHeight || 1.15;
+        specialY = stageH + Math.abs(Math.sin(elapsed * 8.5)) * 0.12;
+        this.playerYaw = Math.PI;
+        if (Math.abs(this.moveInput.x) > 0.05) {
+          const stageHalfW = (this.venue?.stageWidth || 10) * 0.38;
+          this.playerPos.x = Math.max(-stageHalfW, Math.min(stageHalfW, this.playerPos.x + this.moveInput.x * 1.45 * dt));
+        }
+        if (sp.timer <= dt) {
+          this.triggerStageDiveNow();
+        }
+      } else if (this.specialPose.type === 'stage_dive') {
+        const sp = this.specialPose;
+        const t = Math.min(1, elapsedPose / 0.95);
+        sp.stageDiveProgress = t;
+        surfMode = 'dive_fly';
+        const stageH = sp.startY || this.venue?.stageHeight || 1.15;
+        specialY = stageH * (1 - t) + 1.88 * t + Math.sin(t * Math.PI) * 1.48;
+        this.playerPos.z = sp.startZ + (sp.targetZ - sp.startZ) * (1 - Math.pow(1 - t, 1.45));
+        this.playerYaw = Math.PI;
+        surfPitch = -(0.28 + t * (Math.PI * 0.48 - 0.28));
+        diveBlendToSide = Math.max(0, (t - 0.58) / 0.42);
+        roll = Math.sin(elapsed * 9) * 0.16 * this.cameraShakeScale;
+        if (sp.timer <= dt) {
+          this.specialPose = {
+            type: 'crowd_surf_back',
+            timer: 4.2,
+            total: 4.2,
+            startY: 1.88,
+          };
+          this.spawnShockwave({ x: this.playerPos.x, y: 1.6, z: this.playerPos.z }, '#f472b6', 3.2);
+        }
+      } else if (this.specialPose.type === 'crowd_surf_back') {
+        const sp = this.specialPose;
+        const floorArea = this.venue?.areas?.[0];
+        const zMax = floorArea ? floorArea.zRange[1] : 15;
+        const halfW = Math.max(2.5, (this.venue?.floorWidth || 12) * 0.40);
+        if (sp.timer > 0.65) {
+          surfMode = 'surf_roll';
+          diveBlendToSide = 1;
+          specialY = 1.88 + Math.sin(elapsed * 8.5) * 0.12 * this.cameraShakeScale;
+          surfRollSpin = -elapsedPose * 3.8;
+          roll = Math.sin(elapsed * 4.2) * 0.34 * this.cameraShakeScale;
+          this.playerPos.z = Math.min(zMax - 1.1, this.playerPos.z + dt * 1.65);
+          this.playerPos.x = Math.max(
+            -halfW,
+            Math.min(halfW, this.playerPos.x + (Math.sin(elapsedPose * 2.1) * 0.95 + this.moveInput.x * 1.8) * dt)
+          );
+        } else {
+          const dp = 1 - Math.max(0, sp.timer) / 0.65;
+          surfMode = null;
+          specialY = 1.88 * (1 - dp * dp);
+          this.playerYaw = Math.PI * (1 - dp);
+          if (sp.timer <= dt) {
+            this.specialPose = { type: null, timer: 0 };
+            this.playerYaw = 0;
+            this.onSecurityEvent?.({ type: 'stage_dive_complete', bonus: 1200 });
+          }
         }
       }
       if (this.specialPose.timer <= 0) this.specialPose.type = null;
@@ -2505,6 +2652,24 @@ export class LiveStageEngine {
             }
           }
         }
+
+        if (this.isSecurityStruggling) {
+          const strug = Math.sin(elapsed * 19);
+          av.leftArm.shoulder.rotation.set(1.45 + strug * 0.85, 0, -0.72 - strug * 0.35);
+          av.leftArm.elbow.rotation.set(0.55, 0, 0);
+          av.rightArm.shoulder.rotation.set(1.45 - strug * 0.85, 0, 0.72 - strug * 0.35);
+          av.rightArm.elbow.rotation.set(0.55, 0, 0);
+          av.leftLeg.hip.rotation.set(0.32 + Math.abs(Math.sin(elapsed * 13)) * 0.55, 0, -0.18);
+          av.leftLeg.knee.rotation.x = -0.55 - Math.abs(Math.sin(elapsed * 13)) * 0.35;
+          av.rightLeg.hip.rotation.set(0.32 + Math.abs(Math.cos(elapsed * 13)) * 0.55, 0, 0.18);
+          av.rightLeg.knee.rotation.x = -0.55 - Math.abs(Math.cos(elapsed * 13)) * 0.35;
+        } else if (this.specialPose?.type === 'stage_edge') {
+          const wave = Math.sin(elapsed * 11) * 0.28;
+          av.leftArm.shoulder.rotation.set(2.65 + wave, 0, -0.34);
+          av.leftArm.elbow.rotation.set(0.38, 0, 0);
+          av.rightArm.shoulder.rotation.set(2.65 - wave, 0, 0.34);
+          av.rightArm.elbow.rotation.set(0.38, 0, 0);
+        }
       }
 
       if (this.playerAvatar?.shadowMesh) {
@@ -2528,7 +2693,11 @@ export class LiveStageEngine {
     const shakeMag = this.impactShakeTimer > 0 ? this.impactShakeAmp * this.cameraShakeScale : 0;
     const shakeX = shakeMag > 0 ? Math.sin(elapsed * 68) * shakeMag : 0;
     const shakeY = shakeMag > 0 ? Math.cos(elapsed * 54) * shakeMag * 0.85 : 0;
-    const escortStruggleRoll = this.isSecurityEscorting ? Math.sin(elapsed * 16) * 0.14 : 0;
+    const escortStruggleRoll = this.isSecurityEscorting
+      ? Math.sin(elapsed * 16) * 0.14
+      : this.isSecurityStruggling
+      ? Math.sin(elapsed * 21) * 0.24
+      : 0;
 
     const eyePos = new THREE.Vector3(
       this.playerPos.x + choreo.camOffset.x + masaiState.rattleShake * 1.15 + hcEyeX + shakeX,
@@ -2545,7 +2714,33 @@ export class LiveStageEngine {
       idol.root.visible = !(this.cameraMode === 'oshi_pov' && idol.member.id === this.oshiId);
     });
 
-    if (this.trackingOshi) {
+    if (this.isSecurityStruggling && this.cameraMode === 'fp') {
+      const tightFov = Math.max(18, (this.baseFov / Math.max(0.5, this.cameraZoom)) * 0.84);
+      if (Math.abs(this.camera.fov - tightFov) > 0.01) {
+        this.camera.fov = tightFov;
+        this.camera.updateProjectionMatrix();
+      }
+      this._struggleFovApplied = true;
+    } else if (this._struggleFovApplied) {
+      this.camera.fov = Math.max(4.5, Math.min(88, this.baseFov / Math.max(0.5, this.cameraZoom)));
+      this.camera.updateProjectionMatrix();
+      this._struggleFovApplied = false;
+    }
+
+    const isStruggleCam = this.isSecurityStruggling && this.cameraMode !== 'fp' && !this.trackingOshi;
+    const stageDiveHeroType = this.specialPose?.type === 'stage_edge' || this.specialPose?.type === 'stage_dive';
+    const isStageHeroCam = stageDiveHeroType && this.cameraMode !== 'fp' && !this.trackingOshi;
+    if (isStruggleCam) {
+      const sideSway = Math.sin(elapsed * 2.4) * 0.28;
+      desiredPos.set(this.playerPos.x + 1.25 + sideSway, this.area.elevation + 2.55, this.playerPos.z + 2.15);
+      desiredLook.set(this.playerPos.x, this.area.elevation + 1.18 + Math.max(0, specialY), this.playerPos.z);
+      useLookAt = true;
+    } else if (isStageHeroCam) {
+      const stageH = this.venue?.stageHeight || 1.15;
+      desiredPos.set(this.playerPos.x + 1.35, stageH + 2.55, this.playerPos.z - 2.65);
+      desiredLook.set(this.playerPos.x, 1.32, this.playerPos.z + 3.4);
+      useLookAt = true;
+    } else if (this.trackingOshi) {
       desiredPos.copy(eyePos);
       desiredLook.copy(oshiWorldPos);
     } else if (this.cameraMode === 'fp') {
@@ -2631,6 +2826,9 @@ export class LiveStageEngine {
         this.camera.position.copy(desiredPos);
         this.smoothCamTarget.copy(desiredLook);
         this.camera.lookAt(desiredLook);
+      }
+      if (isStruggleCam) {
+        this.camera.rotation.z += Math.sin(elapsed * 17) * 0.06;
       }
     }
 
@@ -2747,8 +2945,10 @@ export class LiveStageEngine {
       playerEnteredAtFrontRail: this.enteredAtFrontRail,
       playerEntryRailX: this.entryRailX,
     });
-    if (res && res.isEscorting && res.escortPos) {
-      this.isSecurityEscorting = true;
+    this.isSecurityStruggling = Boolean(res?.isStruggling);
+    this.securityQteState = res?.qte || null;
+    if (res && (res.isEscorting || res.isStruggling) && res.escortPos) {
+      this.isSecurityEscorting = Boolean(res.isEscorting);
       this.playerPos.x = res.escortPos.x;
       this.playerPos.z = res.escortPos.z;
     } else {
