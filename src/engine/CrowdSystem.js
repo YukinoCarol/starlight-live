@@ -4041,7 +4041,8 @@ export class CrowdSystem {
       if (
         playerSpecialPose &&
         (playerSpecialPose.type === 'stage_climb' || playerSpecialPose.type === 'stage_edge') &&
-        z < zMin + 4.8 &&
+        z < zMin + 5.6 &&
+        Math.abs(x - playerPos.x) < 4.8 &&
         !['security', 'kabeko', 'staff', 'manager', 'frontRail'].includes(fan.role) &&
         !fan.caughtByGuard &&
         !(fan.brawlTimer > 0) &&

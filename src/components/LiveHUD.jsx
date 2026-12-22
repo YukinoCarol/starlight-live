@@ -113,6 +113,7 @@ export default function LiveHUD({
   stageDivePhase,
   onSecurityResist,
   onTriggerStageDive,
+  onExitStage,
   securityStrikes,
   onTriggerCo2,
   onTriggerMonkeyRaid,
@@ -1099,49 +1100,60 @@ export default function LiveHUD({
 
               {/* 黑衣大檐帽 SECURITY 规制警告 / 抓捕 / 架出场红蓝警示横幅！ */}
               {securityQte?.active ? (
-                <div className="security-qte-card">
-                  <div className="security-qte-title">🚨 SECURITY GRAB · 挣脱冲上舞台！</div>
-                  <div className="security-qte-sub">
-                    挣脱成功 → 冲上舞台向观众跳水并反向冲浪｜失败 → 沿走道押送退场
-                  </div>
-                  <div className="security-qte-bars">
-                    <div className="security-qte-bar-row">
-                      <span className="security-qte-bar-label">挣脱进度</span>
-                      <span className="security-qte-bar-pct">{Math.round((securityQte.progress || 0) * 100)}%</span>
-                    </div>
-                    <div className="security-qte-track">
-                      <div
-                        className="security-qte-fill-resist"
-                        style={{ width: `${Math.min(100, Math.max(0, (securityQte.progress || 0) * 100))}%` }}
-                      />
-                    </div>
-                    <div className="security-qte-bar-row">
-                      <span className="security-qte-bar-label">剩余时间</span>
-                      <span className="security-qte-bar-pct">{(securityQte.remaining ?? 0).toFixed(1)}s</span>
-                    </div>
-                    <div className="security-qte-track">
-                      <div
-                        className="security-qte-fill-timer"
-                        style={{
-                          width: `${Math.min(
-                            100,
-                            Math.max(0, ((securityQte.remaining ?? 0) / (securityQte.duration || 2.2)) * 100)
-                          )}%`,
+                (() => {
+                  const isRailClimb = securityQte.kind === 'rail_climb';
+                  return (
+                    <div className={`security-qte-card ${isRailClimb ? 'is-rail-climb' : ''}`}>
+                      <div className="security-qte-title">
+                        {isRailClimb
+                          ? '🧗 FRONT RAIL CLIMB · 冲浪爬上舞台！'
+                          : '🚨 SECURITY GRAB · 挣脱冲上舞台！'}
+                      </div>
+                      <div className="security-qte-sub">
+                        {isRailClimb
+                          ? '连按成功 → 翻栏登台自由走动并向观众跳水冲浪｜失败 → 平稳落回前排'
+                          : '挣脱成功 → 冲上舞台自由走动跳水并反向冲浪｜失败 → 沿走道押送退场'}
+                      </div>
+                      <div className="security-qte-bars">
+                        <div className="security-qte-bar-row">
+                          <span className="security-qte-bar-label">{isRailClimb ? '爬台进度' : '挣脱进度'}</span>
+                          <span className="security-qte-bar-pct">{Math.round((securityQte.progress || 0) * 100)}%</span>
+                        </div>
+                        <div className="security-qte-track">
+                          <div
+                            className="security-qte-fill-resist"
+                            style={{ width: `${Math.min(100, Math.max(0, (securityQte.progress || 0) * 100))}%` }}
+                          />
+                        </div>
+                        <div className="security-qte-bar-row">
+                          <span className="security-qte-bar-label">剩余时间</span>
+                          <span className="security-qte-bar-pct">{(securityQte.remaining ?? 0).toFixed(1)}s</span>
+                        </div>
+                        <div className="security-qte-track">
+                          <div
+                            className="security-qte-fill-timer"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.max(0, ((securityQte.remaining ?? 0) / (securityQte.duration || 2.2)) * 100)
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="security-qte-btn"
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          onSecurityResist?.();
                         }}
-                      />
+                      >
+                        {isRailClimb ? '🧗 连按爬上舞台 CLIMB! (R / Space)' : '⚡ 连按挣脱 RESIST! (R / Space)'}
+                      </button>
                     </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="security-qte-btn"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      onSecurityResist?.();
-                    }}
-                  >
-                    ⚡ 连按挣脱 RESIST! (R / Space)
-                  </button>
-                </div>
+                  );
+                })()
               ) : stageDivePhase ? (
                 <div className="stage-dive-banner">
                   {stageDivePhase === 'stage_climb' && (
@@ -1149,14 +1161,23 @@ export default function LiveHUD({
                   )}
                   {stageDivePhase === 'stage_edge' && (
                     <>
-                      <div className="stage-dive-title">🦅 已登上舞台前沿面向全场观众海！</div>
-                      <button
-                        type="button"
-                        className="stage-dive-btn"
-                        onClick={() => onTriggerStageDive?.()}
-                      >
-                        🦅 纵身舞台跳水 STAGE DIVE! (Space)
-                      </button>
+                      <div className="stage-dive-title">🎤 舞台自由走动中！WASD / 摇杆挑点位，随时跳水！</div>
+                      <div className="stage-dive-actions">
+                        <button
+                          type="button"
+                          className="stage-dive-btn"
+                          onClick={() => onTriggerStageDive?.()}
+                        >
+                          🦅 纵身舞台跳水 STAGE DIVE! (Space)
+                        </button>
+                        <button
+                          type="button"
+                          className="stage-exit-btn"
+                          onClick={() => onExitStage?.()}
+                        >
+                          ⬇ 下台回内场
+                        </button>
+                      </div>
                     </>
                   )}
                   {stageDivePhase === 'stage_dive' && (

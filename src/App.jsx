@@ -673,6 +673,7 @@ export default function App() {
         setSecurityBanner({ phase: 'struggle', reason: ev.reason });
         setSecurityQte({
           active: true,
+          kind: 'security_grab',
           progress: ev.progress || 0.14,
           remaining: ev.duration || 2.2,
           duration: ev.duration || 2.2,
@@ -695,8 +696,42 @@ export default function App() {
         pushCrowdShout('安保を振り切ったあああ！！ステージ突入！！🔥');
       } else if (ev.type === 'stage_edge') {
         setStageDivePhase('stage_edge');
-        showToast('🦅 已冲上舞台前沿！按 Space / 点击「舞台跳水」纵身跃向观众席！！');
+        showToast('🎤 已登上舞台！WASD / 摇杆自由走动挑点位，随时按 Space / 点「舞台跳水」跃入人海！！');
         pushCrowdShout('ステージ最前だあああ！！客席にダイブしろおおお！！🦅');
+      } else if (ev.type === 'rail_climb_qte_start') {
+        audioEngine.playSfx('shove');
+        setSecurityQte({
+          active: true,
+          kind: 'rail_climb',
+          progress: ev.progress || 0.14,
+          remaining: ev.duration || 2.2,
+          duration: ev.duration || 2.2,
+          reason: '冲浪登台',
+        });
+        showToast('🧗 冲到最前栏杆了！2 秒内狂按 R / Space 或连点爬上舞台！！');
+        pushCrowdShout('最前まで流れてきた！！ステージに登れえええ！！🧗');
+      } else if (ev.type === 'rail_climb_success') {
+        audioEngine.playSfx('handstand');
+        audioEngine.playSfx('wod_horn');
+        setActiveFloorEvent(null);
+        setSustainedMotion(null);
+        setSecurityQte(null);
+        setStageDivePhase('stage_climb');
+        setHudState((prev) => ({
+          ...prev,
+          score: prev.score + 300,
+          judge: { grade: '🧗 爬台成功 +300', color: '#38bdf8', ts: Date.now() },
+        }));
+        showToast('🔥 爬台成功！翻越铁马登上舞台，可自由走动挑选跳水点位！');
+        pushCrowdShout('ステージ登ったあああ！！好きなところからダイブしろ！！🔥');
+      } else if (ev.type === 'rail_climb_fail') {
+        setActiveFloorEvent(null);
+        setSecurityQte(null);
+        showToast('💨 没能抓稳栏杆，平稳落回前排地板（再次冲浪到杆前可重新挑战爬台！）');
+      } else if (ev.type === 'stage_exit') {
+        setActiveFloorEvent(null);
+        setStageDivePhase(null);
+        showToast('⬇ 已安全下台回到内场前排！');
       } else if (ev.type === 'stage_dive_launch') {
         audioEngine.playSfx('jump');
         audioEngine.playSfx('pit_roar');
@@ -704,6 +739,7 @@ export default function App() {
         pushCrowdShout('ステージダイブ来たあああ！！全員手で受け止めろ！！🌊');
       } else if (ev.type === 'stage_dive_complete') {
         audioEngine.playSfx('highfive');
+        setActiveFloorEvent(null);
         setStageDivePhase(null);
         setHudState((prev) => ({
           ...prev,
@@ -1556,6 +1592,9 @@ export default function App() {
   const handleTriggerStageDive = useCallback(() => {
     engineRef.current?.triggerStageDiveNow();
   }, []);
+  const handleExitStage = useCallback(() => {
+    engineRef.current?.exitStageToFloor();
+  }, []);
 
   // 挣脱 QTE / 舞台跳水阶段轻量实时同步（仅触发期间 50ms 轮询，结束自动停止）
   useEffect(() => {
@@ -1564,9 +1603,20 @@ export default function App() {
       const qte = engineRef.current?.getSecurityQteState();
       if (qte?.active) {
         setSecurityQte((prev) =>
-          prev && prev.active && prev.progress === qte.progress && prev.remaining === qte.remaining
+          prev &&
+          prev.active &&
+          prev.kind === qte.kind &&
+          prev.progress === qte.progress &&
+          prev.remaining === qte.remaining
             ? prev
-            : { active: true, progress: qte.progress, remaining: qte.remaining, duration: qte.duration, reason: qte.reason }
+            : {
+                active: true,
+                kind: qte.kind || prev?.kind || 'security_grab',
+                progress: qte.progress,
+                remaining: qte.remaining,
+                duration: qte.duration,
+                reason: qte.reason,
+              }
         );
       }
       const phase = engineRef.current?.getStageDivePhase() || null;
@@ -2248,6 +2298,7 @@ export default function App() {
           stageDivePhase={stageDivePhase}
           onSecurityResist={handleSecurityResist}
           onTriggerStageDive={handleTriggerStageDive}
+          onExitStage={handleExitStage}
           securityStrikes={securityStrikes}
           onTriggerCo2={() => {
             engineRef.current?.triggerCo2Jets();

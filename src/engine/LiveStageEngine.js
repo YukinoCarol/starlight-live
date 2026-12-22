@@ -266,6 +266,9 @@ export class LiveStageEngine {
     this.isSecurityEscorting = false;
     this.isSecurityStruggling = false;
     this.securityQteState = null;
+    this.railClimbQte = null;
+    this.railClimbQteCooldown = 0;
+    this._stageWalkSpeed = 0;
     this.onHardcoreImpact = null;
     this.onSecurityEvent = null;
     this.onSecurityNpcEject = null;
@@ -601,6 +604,12 @@ export class LiveStageEngine {
   setupConcert({ venue, area, group, oshiId, customOshiName, customOshiColor }) {
     this.venue = venue;
     this.area = area || venue.areas[0];
+    this.railClimbQte = null;
+    this.railClimbQteCooldown = 0;
+    this.isSecurityStruggling = false;
+    this.isSecurityEscorting = false;
+    this.securityQteState = null;
+    this._stageWalkSpeed = 0;
     this.group = group;
     this.oshiId = oshiId;
     this.venueLightingProfile = venue.outdoor ? 'outdoor' : venue.isArena ? 'arena' : 'livehouse';
@@ -726,13 +735,33 @@ export class LiveStageEngine {
   }
 
   pushSecurityResist() {
+    if (this.railClimbQte?.active) {
+      this.railClimbQte.progress = Math.min(1.05, this.railClimbQte.progress + 0.21);
+      if (this.railClimbQte.progress >= 1.0) this.railClimbQte.escapedReady = true;
+      this.railClimbQte.jolt = 0.16;
+      this.triggerImpactShake(0.07, 0.12);
+      return true;
+    }
     const ok = this.crowdSystem.pushSecurityResist();
     if (ok) this.triggerImpactShake(0.08, 0.14);
     return ok;
   }
 
   getSecurityQteState() {
-    return this.securityQteState;
+    if (this.securityQteState?.active) {
+      return { ...this.securityQteState, kind: 'security_grab' };
+    }
+    if (this.railClimbQte?.active) {
+      return {
+        active: true,
+        kind: 'rail_climb',
+        progress: Math.min(1, this.railClimbQte.progress),
+        remaining: this.railClimbQte.remaining,
+        duration: this.railClimbQte.duration,
+        reason: '冲浪登台',
+      };
+    }
+    return null;
   }
 
   getStageDivePhase() {
@@ -749,9 +778,9 @@ export class LiveStageEngine {
       total: 0.95,
       startX: this.playerPos.x,
       startZ: this.playerPos.z,
-      targetX: Math.max(-stageHalfW, Math.min(stageHalfW, this.playerPos.x * 0.55)),
+      targetX: Math.max(-stageHalfW, Math.min(stageHalfW, this.playerPos.x)),
       targetZ: 1.55,
-      startY: 0,
+      startY: Math.max(0, this.lastSpecialY || 0),
     };
     this.sustainedMotion = null;
     this.masai.cancelJumpPress();
@@ -761,13 +790,14 @@ export class LiveStageEngine {
     if (this.specialPose?.type !== 'stage_edge') return false;
     const floorArea = this.venue?.areas?.[0];
     const zMin = floorArea ? floorArea.zRange[0] : 3.2;
+    const zMax = floorArea ? floorArea.zRange[1] : 15;
     this.specialPose = {
       type: 'stage_dive',
       timer: 0.95,
       total: 0.95,
       startX: this.playerPos.x,
       startZ: this.playerPos.z,
-      targetZ: zMin + 2.65,
+      targetZ: Math.min(zMax - 2.2, Math.max(zMin + 2.65, this.playerPos.z + 3.6)),
       startY: this.venue?.stageHeight || 1.15,
       stageDiveProgress: 0,
     };
@@ -775,6 +805,16 @@ export class LiveStageEngine {
     this.spawnShockwave({ x: this.playerPos.x, y: (this.venue?.stageHeight || 1.15) + 0.15, z: this.playerPos.z }, '#38bdf8', 2.8);
     this.triggerImpactShake(0.14, 0.24);
     this.onSecurityEvent?.({ type: 'stage_dive_launch' });
+    return true;
+  }
+
+  exitStageToFloor() {
+    if (this.specialPose?.type !== 'stage_edge') return false;
+    this.playerPos.z = (this.venue?.areas?.[0]?.zRange?.[0] || 3.2) + 0.65;
+    this.playerYaw = 0;
+    this.specialPose = { type: null, timer: 0 };
+    this._stageWalkSpeed = 0;
+    this.onSecurityEvent?.({ type: 'stage_exit' });
     return true;
   }
 
@@ -2051,6 +2091,10 @@ export class LiveStageEngine {
       if (this.impactShakeTimer <= 0) this.impactShakeAmp = 0;
     }
 
+    if (this.railClimbQteCooldown > 0) {
+      this.railClimbQteCooldown = Math.max(0, this.railClimbQteCooldown - dt);
+    }
+
     if (this.elbowBurstTimer > 0) {
       this.elbowBurstTimer = Math.max(0, this.elbowBurstTimer - dt);
       // 开肘瞬间顺着面朝方向向前强力挤进一小段
@@ -2215,6 +2259,19 @@ export class LiveStageEngine {
         const halfW = Math.max(2.5, this.venue.floorWidth * 0.4);
         this.playerPos.x = Math.max(-halfW, Math.min(halfW, this.playerPos.x + Math.sin(elapsedPose * 1.9) * dt * 1.15));
         this.playerPos.z = Math.max(this.area.zRange[0] + 0.65, this.playerPos.z - dt * 1.35);
+        if (
+          elapsedPose > 0.35 &&
+          this.area.isFloor &&
+          this.playerPos.z <= this.area.zRange[0] + 0.72 &&
+          !this.isSecurityStruggling &&
+          !this.isSecurityEscorting &&
+          !this.railClimbQte &&
+          this.railClimbQteCooldown <= 0
+        ) {
+          this.railClimbQte = { active: true, kind: 'rail_climb', progress: 0.14, remaining: 2.2, duration: 2.2, escapedReady: false, jolt: 0 };
+          this.specialPose.timer = Math.max(this.specialPose.timer, 2.6);
+          this.onSecurityEvent?.({ type: 'rail_climb_qte_start', duration: 2.2, progress: 0.14 });
+        }
       } else if (this.specialPose.type === 'dive') {
         if (elapsedPose < 0.85) {
           // 阶段 1 (0 ~ 0.85s)：从地面或托举/冲浪高空直接起飞扑跃！从 リフト 起飞更高更飘逸！
@@ -2239,6 +2296,19 @@ export class LiveStageEngine {
           this.playerPos.x = Math.max(-halfW, Math.min(halfW, this.playerPos.x + Math.sin((elapsedPose - 0.85) * 1.9) * dt * 1.15));
           this.playerPos.z = Math.max(this.area.zRange[0] + 0.65, this.playerPos.z - dt * 1.35);
         }
+        if (
+          elapsedPose > 1.05 &&
+          this.area.isFloor &&
+          this.playerPos.z <= this.area.zRange[0] + 0.72 &&
+          !this.isSecurityStruggling &&
+          !this.isSecurityEscorting &&
+          !this.railClimbQte &&
+          this.railClimbQteCooldown <= 0
+        ) {
+          this.railClimbQte = { active: true, kind: 'rail_climb', progress: 0.14, remaining: 2.2, duration: 2.2, escapedReady: false, jolt: 0 };
+          this.specialPose.timer = Math.max(this.specialPose.timer, 2.6);
+          this.onSecurityEvent?.({ type: 'rail_climb_qte_start', duration: 2.2, progress: 0.14 });
+        }
       } else if (this.specialPose.type === 'stage_climb') {
         const sp = this.specialPose;
         const p = Math.min(1, elapsedPose / 0.95);
@@ -2251,24 +2321,36 @@ export class LiveStageEngine {
         if (sp.timer <= dt) {
           this.specialPose = {
             type: 'stage_edge',
-            timer: 2.0,
-            total: 2.0,
+            timer: 9999,
+            total: 9999,
             startY: stageH,
           };
           this.playerYaw = Math.PI;
-          this.onSecurityEvent?.({ type: 'stage_edge', duration: 2.0 });
+          this._stageWalkSpeed = 0;
+          this.onSecurityEvent?.({ type: 'stage_edge', freeRoam: true });
         }
       } else if (this.specialPose.type === 'stage_edge') {
-        const sp = this.specialPose;
         const stageH = this.venue?.stageHeight || 1.15;
-        specialY = stageH + Math.abs(Math.sin(elapsed * 8.5)) * 0.12;
+        const moveMag = Math.hypot(this.moveInput.x, this.moveInput.y);
         this.playerYaw = Math.PI;
-        if (Math.abs(this.moveInput.x) > 0.05) {
-          const stageHalfW = (this.venue?.stageWidth || 10) * 0.38;
-          this.playerPos.x = Math.max(-stageHalfW, Math.min(stageHalfW, this.playerPos.x + this.moveInput.x * 1.45 * dt));
-        }
-        if (sp.timer <= dt) {
-          this.triggerStageDiveNow();
+        if (moveMag > 0.02) {
+          const stageSpeed = 4.3;
+          const fwdX = -Math.sin(this.playerYaw);
+          const fwdZ = -Math.cos(this.playerYaw);
+          const rgtX = Math.cos(this.playerYaw);
+          const rgtZ = -Math.sin(this.playerYaw);
+          this.playerPos.x += (fwdX * this.moveInput.y + rgtX * this.moveInput.x) * stageSpeed * dt;
+          this.playerPos.z += (fwdZ * this.moveInput.y + rgtZ * this.moveInput.x) * stageSpeed * dt;
+          const stageHalfW = Math.max(2.4, (this.venue?.stageWidth || 10) * 0.44);
+          const stageMinZ = Math.max(-4.2, -(this.venue?.stageDepth || 5.0) + 2.65);
+          const stageMaxZ = 1.85;
+          this.playerPos.x = Math.max(-stageHalfW, Math.min(stageHalfW, this.playerPos.x));
+          this.playerPos.z = Math.max(stageMinZ, Math.min(stageMaxZ, this.playerPos.z));
+          specialY = stageH + Math.abs(Math.sin(elapsed * 11.5)) * 0.07;
+          this._stageWalkSpeed = Math.min(1, moveMag);
+        } else {
+          specialY = stageH + Math.abs(Math.sin(elapsed * 7.5)) * 0.06;
+          this._stageWalkSpeed = 0;
         }
       } else if (this.specialPose.type === 'stage_dive') {
         const sp = this.specialPose;
@@ -2320,6 +2402,35 @@ export class LiveStageEngine {
         }
       }
       if (this.specialPose.timer <= 0) this.specialPose.type = null;
+    }
+    if (this.railClimbQte?.active) {
+      const q = this.railClimbQte;
+      if (this.isSecurityStruggling || this.isSecurityEscorting) {
+        this.railClimbQte = null;
+      } else {
+        if (!q.escapedReady && q.progress < 1.0) {
+          q.progress = Math.max(0.04, q.progress - dt * 0.08);
+        }
+        q.remaining = Math.max(0, q.remaining - dt);
+        if (q.jolt > 0) q.jolt = Math.max(0, q.jolt - dt);
+        if (q.escapedReady || q.progress >= 1.0) {
+          this.railClimbQte = null;
+          this.railClimbQteCooldown = 8.0;
+          if (this.crowdSystem) {
+            this.crowdSystem.securityImmunityTimer = Math.max(this.crowdSystem.securityImmunityTimer || 0, 12.0);
+          }
+          this.spawnShockwave({ x: this.playerPos.x, y: 1.5, z: this.playerPos.z }, '#38bdf8', 3.2);
+          this.triggerImpactShake(0.18, 0.28);
+          this.startStageInvasionSequence();
+          this.onSecurityEvent?.({ type: 'rail_climb_success' });
+        } else if (q.remaining <= 0) {
+          this.railClimbQte = null;
+          this.railClimbQteCooldown = 4.0;
+          this.specialPose = { type: null, timer: 0 };
+          this.playerPos.z = Math.max(this.area.zRange[0] + 0.85, this.playerPos.z);
+          this.onSecurityEvent?.({ type: 'rail_climb_fail' });
+        }
+      }
     }
     this.lastSpecialY = specialY;
 
@@ -2669,6 +2780,18 @@ export class LiveStageEngine {
           av.leftArm.elbow.rotation.set(0.38, 0, 0);
           av.rightArm.shoulder.rotation.set(2.65 - wave, 0, 0.34);
           av.rightArm.elbow.rotation.set(0.38, 0, 0);
+          if (this._stageWalkSpeed > 0.05) {
+            const stride = Math.sin(elapsed * 11.5) * this._stageWalkSpeed;
+            av.leftLeg.hip.rotation.set(stride * 0.56, 0, 0);
+            av.leftLeg.knee.rotation.set(-Math.max(0, stride) * 0.72, 0, 0);
+            av.rightLeg.hip.rotation.set(-stride * 0.56, 0, 0);
+            av.rightLeg.knee.rotation.set(-Math.max(0, -stride) * 0.72, 0, 0);
+          } else {
+            av.leftLeg.hip.rotation.set(0, 0, 0);
+            av.leftLeg.knee.rotation.set(0, 0, 0);
+            av.rightLeg.hip.rotation.set(0, 0, 0);
+            av.rightLeg.knee.rotation.set(0, 0, 0);
+          }
         }
       }
 
@@ -2679,7 +2802,11 @@ export class LiveStageEngine {
           (masaiState.handstandProgress || 0) < 0.05 &&
           !this.masai.flippedOverFence &&
           !((this.specialPose?.type === 'lift' || this.specialPose?.type === 'cavalry_ride') && specialY > 0.35);
-        const liftAboveFloor = Math.max(0, (this.playerAvatar.root.position.y || 0) - (this.area?.elevation || 0));
+        const shadowFloorY =
+          this.specialPose?.type === 'stage_edge'
+            ? (this.venue?.stageHeight || 1.15)
+            : (this.area?.elevation || 0);
+        const liftAboveFloor = Math.max(0, (this.playerAvatar.root.position.y || 0) - shadowFloorY);
         updateContactShadow(this.playerAvatar.shadowMesh, liftAboveFloor, showPlayerShadow);
       }
     }
@@ -2737,8 +2864,13 @@ export class LiveStageEngine {
       useLookAt = true;
     } else if (isStageHeroCam) {
       const stageH = this.venue?.stageHeight || 1.15;
-      desiredPos.set(this.playerPos.x + 1.35, stageH + 2.55, this.playerPos.z - 2.65);
-      desiredLook.set(this.playerPos.x, 1.32, this.playerPos.z + 3.4);
+      if (this.specialPose?.type === 'stage_edge') {
+        desiredPos.set(this.playerPos.x * 0.85 + 1.15, stageH + 2.45, Math.min(0.2, this.playerPos.z - 2.65));
+        desiredLook.set(this.playerPos.x, 1.32, this.playerPos.z + 3.6);
+      } else {
+        desiredPos.set(this.playerPos.x + 1.35, stageH + 2.55, this.playerPos.z - 2.65);
+        desiredLook.set(this.playerPos.x, 1.32, this.playerPos.z + 3.4);
+      }
       useLookAt = true;
     } else if (this.trackingOshi) {
       desiredPos.copy(eyePos);
